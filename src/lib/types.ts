@@ -158,3 +158,36 @@ export interface SignatureSyncResult {
   total_signatures: number;
   newly_added: number;
 }
+
+export interface UsbDriveInfo {
+  mount_point: string;
+  name: string;
+  total_bytes: number;
+  available_bytes: number;
+}
+
+export interface UsbFinding {
+  file_path: string;
+  reason: string;
+  severity: string;
+}
+
+export interface PrivacyTweak {
+  id: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface ScanHistoryRecord {
+  id: number;
+  scan_type: string;
+  target_path: string | null;
+  files_scanned: number;
+  threats_found: number;
+  bytes_reclaimed: number;
+  duration_ms: number;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+}

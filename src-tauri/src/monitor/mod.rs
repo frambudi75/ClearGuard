@@ -841,6 +841,10 @@ pub fn spawn_process_guard(app: AppHandle) {
                                 action_taken,
                                 &reason,
                             ) {
+                                crate::shield::notify_windows_toast(
+                                    "ClearGuard: CMD Phishing Blocked",
+                                    &format!("{} ({}) - {}", name, action_taken, reason),
+                                );
                                 let _ = app.emit("security:incident_detected", incident);
                             }
                         }

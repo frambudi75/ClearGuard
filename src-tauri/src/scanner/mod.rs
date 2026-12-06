@@ -417,6 +417,10 @@ pub fn spawn_download_watcher(app: AppHandle) {
                                 "alerted",
                                 &format!("Suspicious downloaded file detected: {}", threat_name),
                             ) {
+                                crate::shield::notify_windows_toast(
+                                    "ClearGuard: Suspicious Download",
+                                    &format!("{} ({})", threat_name, target_str),
+                                );
                                 let _ = app.emit("security:incident_detected", incident);
                             }
                         }
@@ -580,6 +584,10 @@ pub fn spawn_ransomware_guard(app: AppHandle) {
                                 "alerted",
                                 &format!("Suspicious ransomware extension (.{}) detected", ext),
                             ) {
+                                crate::shield::notify_windows_toast(
+                                    "ClearGuard: Ransomware Alert",
+                                    &format!("Suspicious .{} file detected in {}", ext, p_str),
+                                );
                                 let _ = app.emit("security:incident_detected", inc);
                             }
                         }
@@ -605,6 +613,10 @@ pub fn spawn_ransomware_guard(app: AppHandle) {
                                 "alerted",
                                 "Rapid mass file modification burst detected in Documents/Desktop",
                             ) {
+                                crate::shield::notify_windows_toast(
+                                    "ClearGuard: Mass File Modification",
+                                    "Rapid file changes detected in Documents/Desktop",
+                                );
                                 let _ = app.emit("security:incident_detected", inc);
                             }
                         }

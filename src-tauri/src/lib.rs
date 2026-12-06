@@ -132,6 +132,11 @@ pub fn run() {
             shield::remove_whitelist_item,
             shield::restart_as_admin,
             shield::scan_browser_extensions,
+            shield::list_usb_drives,
+            shield::scan_usb_drive,
+            shield::get_privacy_tweaks,
+            shield::set_privacy_tweak,
+            shield::export_activity_report,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ClearGuard");

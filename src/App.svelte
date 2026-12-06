@@ -1,18 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { LayoutDashboard, Shield, Activity, ShieldBan, HardDrive, GlobeLock, Settings, Info } from 'lucide-svelte';
+  import { LayoutDashboard, Shield, Activity, ShieldBan, HardDrive, GlobeLock, Usb, History, Settings, Info } from 'lucide-svelte';
   import OverviewView from './views/OverviewView.svelte';
   import ScannerView from './views/ScannerView.svelte';
   import MonitorView from './views/MonitorView.svelte';
   import FirewallView from './views/FirewallView.svelte';
   import CleanerView from './views/CleanerView.svelte';
   import BrowserShieldView from './views/BrowserShieldView.svelte';
+  import UsbPrivacyView from './views/UsbPrivacyView.svelte';
+  import HistoryView from './views/HistoryView.svelte';
   import ShieldSettingsView from './views/ShieldSettingsView.svelte';
   import AboutView from './views/AboutView.svelte';
   import { ipc, isTauriRuntime } from './lib/ipc';
   import logoImg from './assets/logo.jpg';
 
-  type TabId = 'overview' | 'scanner' | 'monitor' | 'firewall' | 'cleaner' | 'browser' | 'settings' | 'about';
+  type TabId = 'overview' | 'scanner' | 'monitor' | 'firewall' | 'cleaner' | 'browser' | 'usb' | 'history' | 'settings' | 'about';
 
   let activeTab = $state<TabId>('overview');
   let isAdmin = $state(false);
@@ -24,6 +26,8 @@
     { id: 'firewall', label: 'Firewall', icon: ShieldBan },
     { id: 'cleaner', label: 'Storage Cleaner', icon: HardDrive },
     { id: 'browser', label: 'Browser Shield', icon: GlobeLock },
+    { id: 'usb', label: 'USB & Privacy', icon: Usb },
+    { id: 'history', label: 'Activity History', icon: History },
     { id: 'settings', label: 'DNS & Settings', icon: Settings },
     { id: 'about', label: 'About', icon: Info },
   ];
@@ -109,6 +113,12 @@
       </div>
       <div class:hidden={activeTab !== 'browser'}>
         <BrowserShieldView />
+      </div>
+      <div class:hidden={activeTab !== 'usb'}>
+        <UsbPrivacyView />
+      </div>
+      <div class:hidden={activeTab !== 'history'}>
+        <HistoryView />
       </div>
       <div class:hidden={activeTab !== 'settings'}>
         <ShieldSettingsView {isAdmin} />

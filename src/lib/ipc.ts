@@ -16,6 +16,10 @@ import type {
   BrowserExtensionInfo,
   SignatureStats,
   SignatureSyncResult,
+  UsbDriveInfo,
+  UsbFinding,
+  PrivacyTweak,
+  ScanHistoryRecord,
 } from './types';
 
 export function isTauriRuntime(): boolean {
@@ -37,6 +41,7 @@ export const ipc = {
   startScan: (mode: 'quick' | 'custom' | 'full', targetPath?: string) =>
     invoke<number>('start_scan', { mode, targetPath: targetPath ?? null }),
   cancelScan: () => invoke<void>('cancel_scan'),
+  listScanHistory: () => invoke<ScanHistoryRecord[]>('list_scan_history'),
   getSignatureStats: () => invoke<SignatureStats>('get_signature_stats'),
   syncThreatSignatures: () => invoke<SignatureSyncResult>('sync_threat_signatures'),
 
@@ -98,6 +103,11 @@ export const ipc = {
     invoke<void>('remove_whitelist_item', { kind, id }),
   restartAsAdmin: () => invoke<void>('restart_as_admin'),
   scanBrowserExtensions: () => invoke<BrowserExtensionInfo[]>('scan_browser_extensions'),
+  listUsbDrives: () => invoke<UsbDriveInfo[]>('list_usb_drives'),
+  scanUsbDrive: (mountPoint: string) => invoke<UsbFinding[]>('scan_usb_drive', { mountPoint }),
+  getPrivacyTweaks: () => invoke<PrivacyTweak[]>('get_privacy_tweaks'),
+  setPrivacyTweak: (id: string, enabled: boolean) => invoke<void>('set_privacy_tweak', { id, enabled }),
+  exportActivityReport: (format: 'csv' | 'json') => invoke<string>('export_activity_report', { format }),
 
   listen<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
     if (!isTauriRuntime()) {
