@@ -78,8 +78,18 @@
     }
   }
 
+  async function refreshMetricsOnly() {
+    if (!isTauriRuntime()) return;
+    try {
+      overview = await ipc.getSystemOverview();
+    } catch {
+      // ignore transient polling errors
+    }
+  }
+
   onMount(() => {
     loadData();
+    const timer = setInterval(refreshMetricsOnly, 2000);
     let unlisten: (() => void) | undefined;
     ipc.listen<SecurityIncident>('security:incident_detected', (inc) => {
       incidents = [inc, ...incidents];
@@ -89,6 +99,7 @@
     });
 
     return () => {
+      clearInterval(timer);
       if (unlisten) unlisten();
     };
   });
