@@ -18,6 +18,7 @@
   let downloadGuard = $state(true);
   let cmdGuard = $state(true);
   let browserGuard = $state(true);
+  let ransomwareGuard = $state(true);
   let autoStart = $state(true);
 
   async function loadData() {
@@ -60,10 +61,11 @@
     await loadData();
   }
 
-  async function toggleGuard(guard: 'download' | 'cmd_phishing' | 'browser_shield', val: boolean) {
+  async function toggleGuard(guard: 'download' | 'cmd_phishing' | 'browser_shield' | 'ransomware', val: boolean) {
     if (guard === 'download') downloadGuard = val;
     if (guard === 'cmd_phishing') cmdGuard = val;
     if (guard === 'browser_shield') browserGuard = val;
+    if (guard === 'ransomware') ransomwareGuard = val;
     if (isTauriRuntime()) {
       await ipc.toggleRealtimeGuard(guard, val);
     }
@@ -216,7 +218,7 @@
         Start with Windows (Background Tray)
       </label>
     </div>
-    <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+    <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
       <label class="flex items-center justify-between rounded-md border border-[#1F2937] bg-[#0B0F19] px-3.5 py-2.5 cursor-pointer">
         <div>
           <div class="text-sm font-medium text-[#F8FAFC]">Download Watcher</div>
@@ -252,6 +254,19 @@
           type="checkbox"
           checked={browserGuard}
           onchange={(e) => toggleGuard('browser_shield', e.currentTarget.checked)}
+          class="h-4 w-4 accent-[#10B981]"
+        />
+      </label>
+
+      <label class="flex items-center justify-between rounded-md border border-[#1F2937] bg-[#0B0F19] px-3.5 py-2.5 cursor-pointer">
+        <div>
+          <div class="text-sm font-medium text-[#F8FAFC]">Ransomware Burst Guard</div>
+          <div class="text-xs text-[#94A3B8]">Detect mass encryption in Documents & Desktop</div>
+        </div>
+        <input
+          type="checkbox"
+          checked={ransomwareGuard}
+          onchange={(e) => toggleGuard('ransomware', e.currentTarget.checked)}
           class="h-4 w-4 accent-[#10B981]"
         />
       </label>

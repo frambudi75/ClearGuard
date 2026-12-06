@@ -67,14 +67,45 @@ pub struct ScanHistoryRecord {
 
 const EICAR_SHA256: &str = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
 
-pub fn evaluate_file(path: &Path) -> Option<(String, String)> {
+#[derive(Debug, Serialize, Clone)]
+pub struct SignatureStats {
+    pub total_signatures: i64,
+    pub last_updated: Option<String>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct SignatureSyncResult {
+    pub total_signatures: i64,
+    pub newly_added: usize,
+}
+
+fn load_signature_map(db: &DbState) -> std::collections::HashMap<String, String> {
+    let Ok(conn) = db.conn.lock() else {
+        return std::collections::HashMap::new();
+    };
+    let Ok(mut stmt) = conn.prepare("SELECT sha256, label FROM malware_signatures") else {
+        return std::collections::HashMap::new();
+    };
+    stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default()
+}
+
+pub fn evaluate_file(
+    path: &Path,
+    sig_map: Option<&std::collections::HashMap<String, String>>,
+) -> Option<(String, String)> {
     let meta = fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > 50 * 1024 * 1024 {
         return None;
     }
 
     let hash = compute_sha256(path).ok()?;
-    if hash == EICAR_SHA256 {
+    if let Some(map) = sig_map {
+        if let Some(label) = map.get(&hash) {
+            return Some((hash, label.clone()));
+        }
+    } else if hash == EICAR_SHA256 {
         return Some((hash, "EICAR-Test-File".to_string()));
     }
 
@@ -189,6 +220,7 @@ pub fn start_scan(
         *active = Some(scan_id);
     }
 
+    let sig_map = Arc::new(load_signature_map(&db));
     let cancel_flag = Arc::clone(&scanner.cancel_flag);
     let app_handle = app.clone();
 
@@ -224,7 +256,7 @@ pub fn start_scan(
                     },
                 );
             }
-            if let Some((sha256, threat_name)) = evaluate_file(path) {
+            if let Some((sha256, threat_name)) = evaluate_file(path, Some(&sig_map)) {
                 threats.fetch_add(1, Ordering::Relaxed);
                 let _ = app_handle.emit(
                     "scan:threat_found",
@@ -366,7 +398,11 @@ pub fn spawn_download_watcher(app: AppHandle) {
                     continue;
                 }
 
-                if let Some((_hash, threat_name)) = evaluate_file(&path) {
+                let sig_map = app
+                    .try_state::<DbState>()
+                    .map(|db| load_signature_map(&db));
+
+                if let Some((_hash, threat_name)) = evaluate_file(&path, sig_map.as_ref()) {
                     if let Some(db_state) = app.try_state::<DbState>() {
                         if let Ok(conn) = db_state.conn.lock() {
                             let target_str = path.to_string_lossy().to_string();
@@ -382,6 +418,194 @@ pub fn spawn_download_watcher(app: AppHandle) {
                                 &format!("Suspicious downloaded file detected: {}", threat_name),
                             ) {
                                 let _ = app.emit("security:incident_detected", incident);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[tauri::command]
+pub fn get_signature_stats(db: State<'_, DbState>) -> AppResult<SignatureStats> {
+    let conn = db
+        .conn
+        .lock()
+        .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
+    let total_signatures: i64 = conn
+        .query_row("SELECT COUNT(*) FROM malware_signatures", [], |r| r.get(0))
+        .unwrap_or(0);
+    let last_updated: Option<String> = conn
+        .query_row("SELECT MAX(added_at) FROM malware_signatures", [], |r| r.get(0))
+        .ok()
+        .flatten();
+    Ok(SignatureStats {
+        total_signatures,
+        last_updated,
+    })
+}
+
+#[tauri::command]
+pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<SignatureSyncResult> {
+    let hashes = tauri::async_runtime::spawn_blocking(|| -> AppResult<Vec<String>> {
+        let output = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "(Invoke-WebRequest -Uri 'https://bazaar.abuse.ch/export/txt/sha256/recent/' -UseBasicParsing -TimeoutSec 20).Content",
+            ])
+            .output()?;
+
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr);
+            return Err(AppError::Operation(format!(
+                "Failed to fetch MalwareBazaar feed: {}",
+                err.trim()
+            )));
+        }
+
+        let body = String::from_utf8_lossy(&output.stdout);
+        let parsed: Vec<String> = body
+            .lines()
+            .map(str::trim)
+            .filter(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
+            .take(2000)
+            .map(|l| l.to_ascii_lowercase())
+            .collect();
+
+        Ok(parsed)
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("Signature sync task failed: {}", e)))??;
+
+    let conn = db
+        .conn
+        .lock()
+        .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
+    let now = Utc::now().to_rfc3339();
+    let mut newly_added = 0usize;
+
+    let tx = conn.unchecked_transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT OR IGNORE INTO malware_signatures (sha256, label, source, added_at) VALUES (?1, 'MalwareBazaar.SHA256', 'abuse.ch', ?2)",
+        )?;
+        for h in &hashes {
+            if stmt.execute(params![h, now])? > 0 {
+                newly_added += 1;
+            }
+        }
+    }
+    tx.commit()?;
+
+    let total_signatures: i64 = conn
+        .query_row("SELECT COUNT(*) FROM malware_signatures", [], |r| r.get(0))
+        .unwrap_or(0);
+
+    Ok(SignatureSyncResult {
+        total_signatures,
+        newly_added,
+    })
+}
+
+/// Watches Documents and Desktop for ransomware-like extensions or sudden mass file modifications.
+pub fn spawn_ransomware_guard(app: AppHandle) {
+    std::thread::spawn(move || {
+        let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
+            return;
+        };
+        let watch_dirs = [profile.join("Documents"), profile.join("Desktop")];
+        let existing_dirs: Vec<PathBuf> = watch_dirs.into_iter().filter(|p| p.exists()).collect();
+        if existing_dirs.is_empty() {
+            return;
+        }
+
+        let (tx, rx) = std::sync::mpsc::channel::<notify::Result<Event>>();
+        let mut watcher: RecommendedWatcher = match Watcher::new(tx, notify::Config::default()) {
+            Ok(w) => w,
+            Err(_) => return,
+        };
+        for dir in &existing_dirs {
+            let _ = watcher.watch(dir, RecursiveMode::Recursive);
+        }
+
+        let ransom_exts: HashSet<&'static str> =
+            ["locked", "crypted", "enc", "ransom", "wannacry", "locky"]
+                .into_iter()
+                .collect();
+
+        let mut window_start = std::time::Instant::now();
+        let mut modified_in_window: HashSet<PathBuf> = HashSet::new();
+        let mut last_burst_alert = std::time::Instant::now() - std::time::Duration::from_secs(60);
+
+        for res in rx {
+            let Ok(event) = res else { continue };
+            if !matches!(event.kind, EventKind::Create(_) | EventKind::Modify(_)) {
+                continue;
+            }
+
+            let enabled = app
+                .try_state::<DbState>()
+                .and_then(|db| db.conn.lock().ok().map(|c| get_setting_bool(&c, "guard_ransomware", true)))
+                .unwrap_or(true);
+            if !enabled {
+                continue;
+            }
+
+            if window_start.elapsed() > std::time::Duration::from_secs(3) {
+                window_start = std::time::Instant::now();
+                modified_in_window.clear();
+            }
+
+            for path in event.paths {
+                let ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default();
+
+                if ransom_exts.contains(ext.as_str()) {
+                    if let Some(db_state) = app.try_state::<DbState>() {
+                        if let Ok(conn) = db_state.conn.lock() {
+                            let p_str = path.to_string_lossy().to_string();
+                            if let Ok(inc) = insert_incident(
+                                &conn,
+                                "ransomware_alert",
+                                "critical",
+                                None,
+                                None,
+                                None,
+                                Some(&p_str),
+                                "alerted",
+                                &format!("Suspicious ransomware extension (.{}) detected", ext),
+                            ) {
+                                let _ = app.emit("security:incident_detected", inc);
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                modified_in_window.insert(path);
+                if modified_in_window.len() >= 25
+                    && last_burst_alert.elapsed() > std::time::Duration::from_secs(30)
+                {
+                    last_burst_alert = std::time::Instant::now();
+                    if let Some(db_state) = app.try_state::<DbState>() {
+                        if let Ok(conn) = db_state.conn.lock() {
+                            if let Ok(inc) = insert_incident(
+                                &conn,
+                                "ransomware_alert",
+                                "high",
+                                None,
+                                None,
+                                None,
+                                None,
+                                "alerted",
+                                "Rapid mass file modification burst detected in Documents/Desktop",
+                            ) {
+                                let _ = app.emit("security:incident_detected", inc);
                             }
                         }
                     }

@@ -148,3 +148,13 @@ export interface BrowserExtensionInfo {
   risky: boolean;
   risk_reason: string | null;
 }
+
+export interface SignatureStats {
+  total_signatures: number;
+  last_updated: string | null;
+}
+
+export interface SignatureSyncResult {
+  total_signatures: number;
+  newly_added: number;
+}

@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Search, ShieldAlert, Square, RotateCcw, Trash2, Archive } from 'lucide-svelte';
+  import { Search, ShieldAlert, Square, RotateCcw, Trash2, Archive, RefreshCw } from 'lucide-svelte';
   import { formatBytes, ipc, isTauriRuntime } from '../lib/ipc';
   import type {
     QuarantineItem,
     ScanCompletedPayload,
     ScanProgressPayload,
+    SignatureStats,
     ThreatFoundPayload,
   } from '../lib/types';
 
@@ -17,7 +18,33 @@
   let lastSummary = $state<string | null>(null);
   let threats = $state<ThreatFoundPayload[]>([]);
   let quarantineItems = $state<QuarantineItem[]>([]);
+  let sigStats = $state<SignatureStats | null>(null);
+  let syncingSigs = $state(false);
   let error = $state<string | null>(null);
+
+  async function loadSignatureStats() {
+    if (!isTauriRuntime()) return;
+    try {
+      sigStats = await ipc.getSignatureStats();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function syncSignatures() {
+    if (!isTauriRuntime()) return;
+    syncingSigs = true;
+    error = null;
+    try {
+      const res = await ipc.syncThreatSignatures();
+      sigStats = { total_signatures: res.total_signatures, last_updated: new Date().toISOString() };
+      lastSummary = `Threat database updated: +${res.newly_added} new SHA-256 signatures (${res.total_signatures} total).`;
+    } catch (e) {
+      error = String(e);
+    } finally {
+      syncingSigs = false;
+    }
+  }
 
   async function loadQuarantine() {
     if (!isTauriRuntime()) return;
@@ -94,6 +121,7 @@
 
   onMount(() => {
     loadQuarantine();
+    loadSignatureStats();
     const unlisteners: Array<() => void> = [];
 
     ipc.listen<ScanProgressPayload>('scan:progress', (p) => {
@@ -164,6 +192,15 @@
           class="rounded-md border border-[#1F2937] bg-[#1E293B] px-4 py-2 text-sm font-medium text-[#F8FAFC] hover:border-[#334155] disabled:opacity-50 cursor-pointer"
         >
           Full Drive Scan
+        </button>
+
+        <button
+          disabled={syncingSigs || scanning}
+          onclick={syncSignatures}
+          class="inline-flex items-center gap-1.5 rounded-md border border-[#1F2937] bg-[#0B0F19] px-3.5 py-2 text-xs font-medium text-[#94A3B8] hover:border-[#10B981] hover:text-[#F8FAFC] disabled:opacity-50 cursor-pointer"
+        >
+          <RefreshCw class="h-3.5 w-3.5 {syncingSigs ? 'animate-spin' : ''}" />
+          {syncingSigs ? 'Syncing...' : `Update Signatures (${sigStats?.total_signatures ?? 1})`}
         </button>
 
         {#if scanning}

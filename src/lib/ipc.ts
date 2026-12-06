@@ -14,6 +14,8 @@ import type {
   WhitelistBundle,
   HostsEntry,
   BrowserExtensionInfo,
+  SignatureStats,
+  SignatureSyncResult,
 } from './types';
 
 export function isTauriRuntime(): boolean {
@@ -35,6 +37,8 @@ export const ipc = {
   startScan: (mode: 'quick' | 'custom' | 'full', targetPath?: string) =>
     invoke<number>('start_scan', { mode, targetPath: targetPath ?? null }),
   cancelScan: () => invoke<void>('cancel_scan'),
+  getSignatureStats: () => invoke<SignatureStats>('get_signature_stats'),
+  syncThreatSignatures: () => invoke<SignatureSyncResult>('sync_threat_signatures'),
 
   quarantineFile: (filePath: string, threatName: string) =>
     invoke<QuarantineItem>('quarantine_file', { filePath, threatName }),
@@ -56,8 +60,10 @@ export const ipc = {
   listIncidents: (onlyUnacknowledged = false) =>
     invoke<SecurityIncident[]>('list_incidents', { onlyUnacknowledged }),
   acknowledgeIncident: (id: number) => invoke<void>('acknowledge_incident', { id }),
-  toggleRealtimeGuard: (guard: 'download' | 'cmd_phishing' | 'browser_shield', enabled: boolean) =>
-    invoke<void>('toggle_realtime_guard', { guard, enabled }),
+  toggleRealtimeGuard: (
+    guard: 'download' | 'cmd_phishing' | 'browser_shield' | 'ransomware',
+    enabled: boolean
+  ) => invoke<void>('toggle_realtime_guard', { guard, enabled }),
   getAutostart: () => invoke<boolean>('get_autostart'),
   setAutostart: (enabled: boolean) => invoke<void>('set_autostart', { enabled }),
 

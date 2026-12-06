@@ -132,7 +132,7 @@ pub fn init_db() -> AppResult<DbState> {
 
         CREATE TABLE IF NOT EXISTS security_incidents (
             id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            incident_type   TEXT NOT NULL CHECK (incident_type IN ('malware_download', 'cmd_phishing', 'browser_shield', 'suspicious_process')),
+            incident_type   TEXT NOT NULL CHECK (incident_type IN ('malware_download', 'cmd_phishing', 'browser_shield', 'suspicious_process', 'ransomware_alert')),
             severity        TEXT NOT NULL CHECK (severity IN ('low', 'medium', 'high', 'critical')),
             process_name    TEXT,
             pid             INTEGER,
@@ -144,15 +144,37 @@ pub fn init_db() -> AppResult<DbState> {
             detected_at     TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_incidents_detected ON security_incidents(detected_at DESC);
+
+        CREATE TABLE IF NOT EXISTS malware_signatures (
+            sha256          TEXT PRIMARY KEY,
+            label           TEXT NOT NULL,
+            source          TEXT NOT NULL,
+            added_at        TEXT NOT NULL
+        );
         ",
     )?;
 
     seed_default_settings(&conn)?;
+    seed_default_signatures(&conn)?;
 
     Ok(DbState {
         conn: Mutex::new(conn),
         data_dir,
     })
+}
+
+fn seed_default_signatures(conn: &Connection) -> AppResult<()> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT OR IGNORE INTO malware_signatures (sha256, label, source, added_at) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+            "EICAR-Test-File",
+            "builtin",
+            now
+        ],
+    )?;
+    Ok(())
 }
 
 fn seed_default_settings(conn: &Connection) -> AppResult<()> {
@@ -166,6 +188,7 @@ fn seed_default_settings(conn: &Connection) -> AppResult<()> {
         ("guard_download", "true"),
         ("guard_cmd_phishing", "true"),
         ("guard_browser_shield", "true"),
+        ("guard_ransomware", "true"),
     ];
     for (key, value) in defaults {
         conn.execute(

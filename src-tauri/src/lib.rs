@@ -69,6 +69,7 @@ pub fn run() {
 
             // Start lightweight background watchers
             scanner::spawn_download_watcher(app.handle().clone());
+            scanner::spawn_ransomware_guard(app.handle().clone());
             monitor::spawn_process_guard(app.handle().clone());
 
             if let Some(db_state) = app.try_state::<db::DbState>() {
@@ -110,6 +111,8 @@ pub fn run() {
             scanner::start_scan,
             scanner::cancel_scan,
             scanner::list_scan_history,
+            scanner::get_signature_stats,
+            scanner::sync_threat_signatures,
             quarantine::quarantine_file,
             quarantine::list_quarantine,
             quarantine::restore_quarantine,

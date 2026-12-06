@@ -705,6 +705,7 @@ pub fn toggle_realtime_guard(
         "download" => "guard_download",
         "cmd_phishing" => "guard_cmd_phishing",
         "browser_shield" => "guard_browser_shield",
+        "ransomware" => "guard_ransomware",
         _ => return Err(AppError::Validation("Unknown guard type".into())),
     };
     let conn = db
