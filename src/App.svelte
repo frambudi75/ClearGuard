@@ -88,7 +88,7 @@
       </div>
       <div class="flex items-center justify-between text-[11px]">
         <span class="text-[#64748B]">Version</span>
-        <span class="mono text-[#64748B]">v0.1.0</span>
+        <span class="mono text-[#64748B]">v0.2.0</span>
       </div>
     </div>
   </aside>

@@ -4,6 +4,21 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.2.0] — 2026-12-06
+### Added
+* **Real-Time Overview Metrics:** Polling ringan setiap 2 detik untuk CPU, RAM, dan Disk saat dashboard terbuka.
+* **Updatable Threat Signature Database:** Tabel SQLite `malware_signatures` dengan sinkronisasi hingga 5.000 hash SHA-256 malware publik tanpa Auth-Key.
+* **Ransomware Burst Guard:** Pemantauan *event-driven* pada `Documents` & `Desktop` untuk ekstensi ransomware dan lonjakan modifikasi file massal.
+* **USB & Drive Guard + Windows Privacy Toggles:** Pemindaian flashdisk (`autorun.inf`, `.lnk` shell, executable root) serta toggle privasi Windows (`HKCU`).
+* **Browser & Extension Shield + DNS & Hosts Guard:** Audit izin sensitif ekstensi Chrome/Edge, cek file `hosts`, dan preset DNS anti-phishing (`1.1.1.2` / `9.9.9.9`).
+* **Activity History & Export:** Riwayat scan/pembersihan dengan ekspor laporan CSV & JSON, plus halaman **About** dan **Native Windows Toast Notifications**.
+
+### Fixed
+* Memindahkan seluruh operasi I/O dan Windows API berat ke `async` + `spawn_blocking` serta menjaga state halaman tetap ter-mount saat pindah menu agar bebas *Not Responding* dan progres scan tidak ter-reset.
+* Memperketat heuristik scanner untuk mencegah *false positive* pada file sistem Windows dan aplikasi terinstal.
+
+---
+
 ## [0.1.0-alpha] — 2026-12-06
 ### Added
 * Penetapan identitas produk **ClearGuard** dan aset logo di `assets/clearguard-logo.jpg`.
