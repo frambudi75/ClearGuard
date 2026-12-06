@@ -49,4 +49,12 @@ Selamat datang di **ClearGuard**, utilitas keamanan dan pemeliharaan ringan untu
 2. Centang kategori sampah yang ingin diperiksa (misalnya *User Temp*, *Windows Temp*, *Browser Cache*, *Recycle Bin*).
 3. Klik **Analyze (Dry-Run)** terlebih dahulu—ClearGuard **tidak akan menghapus apa pun** pada tahap ini, melainkan hanya menghitung jumlah file dan total ruang yang bisa dihemat.
 4. Periksa hasilnya, lalu klik **Clean Now** untuk membersihkan.
-5. Gunakan fitur **Large File Finder** jika ingin mencari file berukuran besar yang menghabiskan ruang hardisk/SSD Anda.
+5. Gunakan fitur **Large File Finder** jika ingin mencari file berukuran besar dan klik **Delete** (dengan konfirmasi) untuk langsung menghapus file yang tidak lagi dibutuhkan.
+
+---
+
+## 6. Browser Shield, USB Guard, Privacy & Activity History
+* **Browser Shield:** Klik **Scan Extensions** untuk memeriksa ekstensi Chrome/Edge yang meminta izin sensitif, atau **Clear Browser Cache**.
+* **USB & Privacy:** Colokkan flashdisk lalu klik **Scan USB** untuk memeriksa `autorun.inf`/shortcut mencurigakan, serta atur toggle privasi Windows di tab **Privacy & Bloat**.
+* **Activity History:** Lihat riwayat lengkap scan & pembersihan, lalu ekspor laporan ke **CSV** atau **JSON** (tersimpan di folder `Downloads`).
+* **DNS & Settings:** Ubah DNS ke **Cloudflare Security (`1.1.1.2`)** / **Quad9 (`9.9.9.9`)**, periksa file `hosts`, kelola Whitelist, atau klik **Restart as Admin** bila diperlukan.

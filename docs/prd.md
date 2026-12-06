@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — ClearGuard
 
-**Version:** 0.1.0 (MVP Planning)  
+**Version:** 0.2.0  
 **Platform Target:** Windows 10 / Windows 11 (64-bit)  
 **Tech Stack:** Tauri v2 (Rust + Svelte 5 + TypeScript + Tailwind CSS) + SQLite  
 
@@ -64,7 +64,15 @@ Masalah yang diselesaikan: banyak aplikasi antivirus dan cleaner di Windows tera
 ### 4.5 Storage Analyzer & Safe Junk Cleaner
 * Analisis kategori sampah aman: Windows Temp, User Temp, Browser Cache, Windows Update Cache, Recycle Bin, dan file log lama.
 * **Wajib Dry-Run (Preview):** Menampilkan daftar kategori, jumlah file, dan total ukuran sebelum eksekusi hapus.
-* **Large File Finder:** Menemukan file berukuran besar (mis. `> 500 MB`) di folder pilihan untuk membantu menghemat ruang disk.
+* **Large File Finder:** Menemukan file berukuran besar (mis. `> 500 MB`) di folder pilihan lengkap dengan tombol **Delete** langsung yang tetap dilindungi *safe-list*.
+
+### 4.6 Browser Shield, USB Guard, Privacy & Activity History (v0.2.0)
+* **Browser & Extension Shield:** Memindai ekstensi Chrome/Edge dengan izin sensitif (`cookies`, `webRequest`, `<all_urls>`, `clipboardRead`, `nativeMessaging`) dan pembersihan cepat cache browser.
+* **DNS & Hosts Guard:** Inspeksi file `hosts` Windows dan preset DNS anti-phishing (`1.1.1.2` Cloudflare / `9.9.9.9` Quad9).
+* **USB & Drive Guard:** Memeriksa drive eksternal untuk `autorun.inf`, shortcut `.lnk` mencurigakan, dan executable di root drive.
+* **Windows Privacy Toggles:** Toggle aman di `HKCU` (*Advertising ID*, *Bing Start Search*, *UWP Background Apps*, *Tailored Experiences*).
+* **Ransomware Burst Guard & Native Toast:** Deteksi ekstensi ransomware / modifikasi massal di `Documents` & `Desktop` dengan notifikasi Windows native.
+* **Activity History & Export:** Riwayat `scan_history` lengkap dengan ekspor laporan CSV/JSON.
 
 ---
 

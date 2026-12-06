@@ -107,6 +107,17 @@ CREATE TABLE IF NOT EXISTS security_incidents (
 CREATE INDEX IF NOT EXISTS idx_incidents_detected ON security_incidents(detected_at DESC);
 ```
 
+### `malware_signatures`
+Menyimpan hash SHA-256 malware lokal (termasuk hasil sinkronisasi dari threat feed publik).
+```sql
+CREATE TABLE IF NOT EXISTS malware_signatures (
+    sha256          TEXT PRIMARY KEY,
+    label           TEXT NOT NULL,
+    source          TEXT NOT NULL,
+    added_at        TEXT NOT NULL
+);
+```
+
 ---
 
 ## 2. Pengaturan Default (`app_settings`)

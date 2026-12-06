@@ -6,12 +6,14 @@
 
 ---
 
-## Fitur Utama
-* **Antimalware & Quarantine:** Pemindaian cepat (*Quick Scan*) dan kustom berbasis hash SHA-256 + YARA-X rules, lengkap dengan ruang karantina aman (*Quarantine Vault*).
-* **Process & Network Monitor:** Inspeksi aplikasi background secara *real-time*, verifikasi *Digital Signature* (`Signed`/`Unsigned`), deteksi path mencurigakan, serta audit *Startup* & *Task Scheduler*.
-* **Firewall Control:** Pantau koneksi keluar/masuk per proses dan kelola aturan blokir langsung melalui Windows Defender Firewall API.
-* **Storage Analyzer & Cleaner:** Analisis ruang disk dan pembersihan file sampah aman dengan mode *Dry-Run* (preview sebelum hapus).
-* **Tray-First Architecture:** Saat ditutup ke *System Tray*, jendela WebView dilepas sehingga konsumsi RAM idle tetap sangat rendah (`< 20 MB`).
+## Fitur Utama (`v0.2.0`)
+* **Antimalware, Signature Sync & Quarantine:** Pemindaian paralel (`Quick`/`Custom`/`Full`) dengan database hash SHA-256 yang dapat diperbarui (*public threat feed*) + **Ransomware Burst Guard** & **Quarantine Vault**.
+* **Process, Network & Startup Monitor:** Inspeksi aplikasi background secara *async*, verifikasi *Digital Signature* (`Signed`/`Unsigned`), deteksi path mencurigakan, koneksi TCP + *Block IP*, serta **Disable/Enable Startup Items**.
+* **Firewall Control:** Pantau koneksi keluar/masuk dan kelola aturan blokir langsung melalui Windows Defender Firewall.
+* **Storage Cleaner:** Analisis ruang disk dan pembersihan file sampah aman dengan mode *Dry-Run*, plus **Large File Finder** dengan tombol **Delete** langsung.
+* **Browser Shield & DNS Guard:** Audit izin sensitif ekstensi Chrome/Edge, cek file `hosts`, dan preset DNS anti-phishing (`1.1.1.2` / `9.9.9.9`).
+* **USB Guard & Windows Privacy:** Scan flashdisk (`autorun.inf`, `.lnk` shell) serta toggle privasi Windows (`HKCU`).
+* **Activity History, Toast & Tray-First:** Riwayat scan/pembersihan dengan ekspor CSV/JSON, notifikasi toast Windows native, dan *Auto-Start `--minimized`* di System Tray (`< 20 MB` RAM).
 
 ---
 

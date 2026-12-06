@@ -75,3 +75,18 @@ ClearGuard tidak menggunakan REST server eksternal untuk UI; seluruh komunikasi 
 
 ### Events (Rust → Svelte)
 * `security:incident_detected`: `SecurityIncident` — Dipancarkan segera saat sistem memblokir file unduhan berbahaya, skrip phishing di CMD/PowerShell, atau akses tidak sah ke data/cache browser.
+
+---
+
+## 7. Browser Shield, DNS, USB, Privacy & Export Commands (v0.2.0)
+
+| Command | Input | Output | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `get_signature_stats` / `sync_threat_signatures` | `-` | `SignatureStats` / `SignatureSyncResult` | Statistik & sinkronisasi hash SHA-256 malware publik ke SQLite. |
+| `scan_browser_extensions` | `-` | `BrowserExtensionInfo[]` | Audit ekstensi Chrome/Edge dengan izin sensitif. |
+| `inspect_hosts_file` / `set_safe_dns` | `{ provider }` | `HostsEntry[]` / `string` | Cek file `hosts` & ubah DNS ke `1.1.1.2`, `9.9.9.9`, atau DHCP. |
+| `list_usb_drives` / `scan_usb_drive` | `{ mount_point }` | `UsbDriveInfo[]` / `UsbFinding[]` | Deteksi & scan flashdisk (`autorun.inf`, `.lnk` shell, root exe). |
+| `get_privacy_tweaks` / `set_privacy_tweak` | `{ id, enabled }` | `PrivacyTweak[]` / `void` | Toggle privasi Windows (`HKCU`). |
+| `export_activity_report` | `{ format: "csv" \| "json" }` | `string` | Ekspor riwayat `scan_history` ke folder `Downloads`. |
+| `get_autostart` / `set_autostart` | `{ enabled }` | `bool` / `void` | Atur auto-start `--minimized` saat Windows menyala. |
+| `restart_as_admin` | `-` | `void` | Elevasi ulang aplikasi sebagai Administrator (UAC). |
