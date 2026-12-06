@@ -453,14 +453,14 @@ pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<Signatu
             .args([
                 "-NoProfile",
                 "-Command",
-                "(Invoke-WebRequest -Uri 'https://bazaar.abuse.ch/export/txt/sha256/recent/' -UseBasicParsing -TimeoutSec 20).Content",
+                "(Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/romainmarcoux/malicious-hash/main/full-hash-sha256-aa.txt' -UseBasicParsing -TimeoutSec 25).Content",
             ])
             .output()?;
 
         if !output.status.success() {
             let err = String::from_utf8_lossy(&output.stderr);
             return Err(AppError::Operation(format!(
-                "Failed to fetch MalwareBazaar feed: {}",
+                "Failed to fetch threat signature feed: {}",
                 err.trim()
             )));
         }
@@ -470,7 +470,7 @@ pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<Signatu
             .lines()
             .map(str::trim)
             .filter(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
-            .take(2000)
+            .take(5000)
             .map(|l| l.to_ascii_lowercase())
             .collect();
 
@@ -489,7 +489,7 @@ pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<Signatu
     let tx = conn.unchecked_transaction()?;
     {
         let mut stmt = tx.prepare(
-            "INSERT OR IGNORE INTO malware_signatures (sha256, label, source, added_at) VALUES (?1, 'MalwareBazaar.SHA256', 'abuse.ch', ?2)",
+            "INSERT OR IGNORE INTO malware_signatures (sha256, label, source, added_at) VALUES (?1, 'MaliciousHash.SHA256', 'public-feed', ?2)",
         )?;
         for h in &hashes {
             if stmt.execute(params![h, now])? > 0 {
