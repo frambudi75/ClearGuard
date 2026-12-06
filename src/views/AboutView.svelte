@@ -95,14 +95,14 @@
       </div>
 
       <div class="rounded-md border border-[#1F2937] bg-[#0B0F19] p-3 md:col-span-2">
-        <div class="text-[#64748B]">GitHub Repository</div>
+        <div class="text-[#64748B]">GitHub</div>
         <a
-          href="https://github.com/frambudi75/clean-guard"
+          href="https://github.com/frambudi75"
           target="_blank"
           rel="noopener noreferrer"
           class="mono mt-1 inline-flex items-center gap-1.5 text-sm text-[#10B981] hover:underline"
         >
-          <span>https://github.com/frambudi75/clean-guard</span>
+          <span>https://github.com/frambudi75</span>
           <ExternalLink class="h-3.5 w-3.5" />
         </a>
       </div>
