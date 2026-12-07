@@ -115,6 +115,14 @@ pub fn quarantine_file(
     file_path: String,
     threat_name: String,
 ) -> AppResult<QuarantineItem> {
+    quarantine_file_with_state(&db, file_path, threat_name)
+}
+
+pub fn quarantine_file_with_state(
+    db: &DbState,
+    file_path: String,
+    threat_name: String,
+) -> AppResult<QuarantineItem> {
     let source = PathBuf::from(&file_path);
     let meta = fs::symlink_metadata(&source)
         .map_err(|_| AppError::Validation("Target file does not exist".into()))?;
@@ -138,7 +146,7 @@ pub fn quarantine_file(
         .lock()
         .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
 
-    let key = load_or_create_vault_key(&db, &conn)?;
+    let key = load_or_create_vault_key(db, &conn)?;
     let cipher = Aes256Gcm::new_from_slice(&key)
         .map_err(|e| AppError::Operation(format!("Cipher init failed: {}", e)))?;
 
@@ -156,7 +164,7 @@ pub fn quarantine_file(
 
     let now = Utc::now();
     let vault_filename = format!("{}_{}.cgq", now.timestamp_millis(), &sha256_hash[..12]);
-    let dest = vault_dir(&db).join(&vault_filename);
+    let dest = vault_dir(db).join(&vault_filename);
 
     fs::write(&dest, &blob)?;
 
@@ -231,6 +239,10 @@ pub fn list_quarantine(db: State<'_, DbState>) -> AppResult<Vec<QuarantineItem>>
 
 #[tauri::command]
 pub fn restore_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
+    restore_quarantine_with_state(&db, id)
+}
+
+pub fn restore_quarantine_with_state(db: &DbState, id: i64) -> AppResult<()> {
     let conn = db
         .conn
         .lock()
@@ -245,7 +257,7 @@ pub fn restore_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
     let restore_path = PathBuf::from(&original_path);
     validate_safe_restore_path(&restore_path)?;
 
-    let vault_file = vault_dir(&db).join(&vault_filename);
+    let vault_file = vault_dir(db).join(&vault_filename);
     let vault_meta = fs::symlink_metadata(&vault_file)
         .map_err(|_| AppError::Operation("Quarantine file missing from vault".into()))?;
     if is_reparse_or_symlink(&vault_meta) {
@@ -261,7 +273,7 @@ pub fn restore_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
         ));
     }
 
-    let key = load_or_create_vault_key(&db, &conn)?;
+    let key = load_or_create_vault_key(db, &conn)?;
     let cipher = Aes256Gcm::new_from_slice(&key)
         .map_err(|e| AppError::Operation(format!("Cipher init failed: {}", e)))?;
     let nonce = Nonce::from_slice(&blob[..12]);
@@ -389,5 +401,113 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), b"keep-me");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn setup_test_db(name: &str) -> (DbState, PathBuf) {
+        let base = std::env::temp_dir().join(format!(
+            "clearguard_e2e_{}_{}",
+            name,
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("quarantine")).unwrap();
+        let conn = Connection::open(base.join("test.db")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE quarantine_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                original_path TEXT NOT NULL,
+                vault_filename TEXT NOT NULL UNIQUE,
+                sha256_hash TEXT NOT NULL,
+                threat_name TEXT NOT NULL,
+                file_size INTEGER NOT NULL,
+                quarantined_at TEXT NOT NULL,
+                restored_at TEXT
+            );
+            CREATE TABLE audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action TEXT NOT NULL,
+                target TEXT,
+                details TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );",
+        )
+        .unwrap();
+        (
+            DbState {
+                conn: std::sync::Mutex::new(conn),
+                data_dir: base.clone(),
+            },
+            base,
+        )
+    }
+
+    #[test]
+    fn e2e_quarantine_and_restore_roundtrip() {
+        let (db, base) = setup_test_db("roundtrip");
+        let sample = base.join("sample_payload.txt");
+        let payload = b"quarantine-roundtrip-integrity-check";
+        fs::write(&sample, payload).unwrap();
+
+        let item = quarantine_file_with_state(
+            &db,
+            sample.to_string_lossy().to_string(),
+            "Test.Threat".into(),
+        )
+        .unwrap();
+        assert!(!sample.exists());
+        assert!(base.join("quarantine").join(&item.vault_filename).exists());
+
+        restore_quarantine_with_state(&db, item.id).unwrap();
+        assert!(sample.exists());
+        assert_eq!(fs::read(&sample).unwrap(), payload);
+        assert!(!base.join("quarantine").join(&item.vault_filename).exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn e2e_restore_refuses_clobber_and_preserves_vault() {
+        let (db, base) = setup_test_db("noclobber_e2e");
+        let sample = base.join("target.txt");
+        fs::write(&sample, b"original-quarantined").unwrap();
+
+        let item = quarantine_file_with_state(
+            &db,
+            sample.to_string_lossy().to_string(),
+            "Test.Threat".into(),
+        )
+        .unwrap();
+
+        // Simulate another file appearing at the restore path
+        fs::write(&sample, b"existing-user-file").unwrap();
+        let err = restore_quarantine_with_state(&db, item.id);
+        assert!(err.is_err());
+        assert_eq!(fs::read(&sample).unwrap(), b"existing-user-file");
+        assert!(base.join("quarantine").join(&item.vault_filename).exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn e2e_missing_vault_key_refuses_new_key_when_items_active() {
+        let (db, base) = setup_test_db("missing_key");
+        let sample = base.join("secret.txt");
+        fs::write(&sample, b"important").unwrap();
+
+        let _item = quarantine_file_with_state(
+            &db,
+            sample.to_string_lossy().to_string(),
+            "Test.Threat".into(),
+        )
+        .unwrap();
+
+        // Remove vault.key while an active quarantined item exists
+        fs::remove_file(base.join("vault.key")).unwrap();
+        let conn = db.conn.lock().unwrap();
+        let res = load_or_create_vault_key(&db, &conn);
+        assert!(res.is_err());
+        drop(conn);
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

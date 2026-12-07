@@ -4,6 +4,14 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.6.0] — 2026-12-08 (Detection & Protection Reliability)
+### Improved
+* **Non-Blocking Download Watcher (`scanner/mod.rs`):** Setiap file baru dipantau pada worker thread terpisah (dengan deduplikasi `in_flight` dan jendela tunggu stabil hingga 60 detik) sehingga unduhan besar/lambat tetap ter-scan tanpa memblokir event file lain.
+* **End-to-End Quarantine Integration Tests (`quarantine/mod.rs`):** Menambahkan test alur penuh SQLite + `vault.key` + AES-256-GCM `.cgq` + restore atomik + skenario gagal (*no-clobber* dan *missing vault key*).
+* **YARA-X Rule Coverage Tests:** Menambahkan unit test untuk `ClearGuard_Certutil_Downloader` dan `ClearGuard_Mshta_Remote_Loader` (`10` unit test Rust lolos).
+
+---
+
 ## [0.5.3] — 2026-12-08 (Clean Tag & Release Sync)
 ### Fixed
 * Membuat tag rilis baru `v0.5.3` yang sinkron penuh dengan seluruh perbaikan *atomic restore* (`create_new(true)` + `sync_all()`), *file stability* Download Watcher, dan akurasi Hosts Guard dari `v0.5.2`.
