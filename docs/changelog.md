@@ -4,6 +4,18 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.4.0] — 2026-12-07 (Security & Reliability Hardening)
+### Added
+* **Rust Unit Tests:** 5 unit test inti untuk modul `quarantine`, `scanner`, `cleaner`, dan `firewall` (`cargo test`).
+* **CI Quality Gates (`.github/workflows/release.yml`):** Menambahkan `cargo test` dan `cargo clippy -- -D warnings` sebelum build installer rilis.
+
+### Changed & Fixed
+* **Structured Startup Error Handling (`lib.rs`):** Menghilangkan `.expect()` pada inisialisasi database & runtime Tauri, mencatat kegagalan ke `%LOCALAPPDATA%\ClearGuard\startup_error.log`.
+* **Documentation Accuracy:** Menyelaraskan seluruh dokumentasi (`prd.md`, `readme.md`, `architecture.md`, `DESIGN.md`) dengan kode aktual (SHA-256 + heuristic script inspection, tanpa klaim `YARA-X`).
+* **Clippy Clean:** Memperbaiki seluruh 19 peringatan lint agar lolos `cargo clippy -- -D warnings`.
+
+---
+
 ## [0.3.0] — 2026-12-07
 ### Added
 * **Auto-Check & Auto-Update via GitHub Releases:** Pengecekan versi terbaru dan unduh/install installer NSIS langsung dari menu **About** serta menu **Check for Updates** di *System Tray*.

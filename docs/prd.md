@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — ClearGuard
 
-**Version:** 0.3.0  
+**Version:** 0.4.0  
 **Platform Target:** Windows 10 / Windows 11 (64-bit)  
 **Tech Stack:** Tauri v2 (Rust + Svelte 5 + TypeScript + Tailwind CSS) + SQLite  
 
