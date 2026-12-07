@@ -20,6 +20,9 @@ import type {
   UsbFinding,
   PrivacyTweak,
   ScanHistoryRecord,
+  UpdateCheckResult,
+  RamOptimizeResult,
+  OptimizerState,
 } from './types';
 
 export function isTauriRuntime(): boolean {
@@ -108,6 +111,15 @@ export const ipc = {
   getPrivacyTweaks: () => invoke<PrivacyTweak[]>('get_privacy_tweaks'),
   setPrivacyTweak: (id: string, enabled: boolean) => invoke<void>('set_privacy_tweak', { id, enabled }),
   exportActivityReport: (format: 'csv' | 'json') => invoke<string>('export_activity_report', { format }),
+  checkForUpdates: () => invoke<UpdateCheckResult>('check_for_updates'),
+  downloadAndInstallUpdate: (downloadUrl: string) =>
+    invoke<void>('download_and_install_update', { downloadUrl }),
+  optimizeRam: () => invoke<RamOptimizeResult>('optimize_ram'),
+  flushDns: () => invoke<string>('flush_dns'),
+  getOptimizerState: () => invoke<OptimizerState>('get_optimizer_state'),
+  setOptimizerTweak: (id: string, enabled: boolean) =>
+    invoke<void>('set_optimizer_tweak', { id, enabled }),
+  setPowerPlan: (plan: 'balanced' | 'high') => invoke<void>('set_power_plan', { plan }),
 
   listen<T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> {
     if (!isTauriRuntime()) {

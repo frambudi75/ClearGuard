@@ -1,10 +1,9 @@
 use crate::db::{get_setting_bool, insert_incident, set_setting, DbState, SecurityIncident};
-use crate::error::{AppError, AppResult};
+use crate::error::{silent_cmd, AppError, AppResult};
 use chrono::Utc;
 use rusqlite::params;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::process::Command;
 use std::sync::Mutex;
 use sysinfo::{Disks, Pid, System};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -267,7 +266,7 @@ pub fn get_system_overview(
 #[tauri::command]
 pub fn get_privilege_status() -> AppResult<serde_json::Value> {
     #[cfg(target_os = "windows")]
-    let is_admin = Command::new("net")
+    let is_admin = silent_cmd("net")
         .arg("session")
         .output()
         .map(|o| o.status.success())
@@ -427,7 +426,7 @@ pub async fn list_network_connections(
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "windows")]
         {
-            let output = Command::new("netstat").args(["-ano", "-p", "TCP"]).output()?;
+            let output = silent_cmd("netstat").args(["-ano", "-p", "TCP"]).output()?;
             let text = String::from_utf8_lossy(&output.stdout);
             let mut connections = Vec::new();
 
@@ -541,7 +540,7 @@ Get-CimInstance Win32_StartupCommand | ForEach-Object {
   [PSCustomObject]@{ Name = $name; Command = $cmd; Location = $loc; Enabled = $enabled }
 } | ConvertTo-Json -Compress
 "#;
-            let ps = Command::new("powershell")
+            let ps = silent_cmd("powershell")
                 .args(["-NoProfile", "-Command", script])
                 .output()?;
 
@@ -619,14 +618,30 @@ pub async fn toggle_startup_item(name: String, location: String, enabled: bool) 
                  Set-ItemProperty -Path '{reg_path}' -Name '{safe_name}' -Value $bytes -Type Binary -Force"
             );
 
-            let output = Command::new("powershell")
+            let output = silent_cmd("powershell")
                 .args(["-NoProfile", "-Command", &script])
                 .output()?;
 
             if !output.status.success() {
+                // If HKLM failed due to Standard User permissions, retry via on-demand UAC elevation
+                if is_hklm {
+                    let encoded_script = script.replace('"', "\\\"");
+                    let uac_status = silent_cmd("powershell")
+                        .args([
+                            "-NoProfile",
+                            "-Command",
+                            &format!(
+                                "Start-Process powershell -ArgumentList '-NoProfile -WindowStyle Hidden -Command \"{encoded_script}\"' -Verb RunAs -Wait"
+                            ),
+                        ])
+                        .status()?;
+                    if uac_status.success() {
+                        return Ok(());
+                    }
+                }
                 let stderr = String::from_utf8_lossy(&output.stderr);
                 return Err(AppError::Operation(format!(
-                    "Failed to update startup item (HKLM items require Administrator): {}",
+                    "Failed to update startup item: {}",
                     stderr.trim()
                 )));
             }
@@ -731,7 +746,7 @@ fn apply_autostart_registry(enabled: bool) -> AppResult<()> {
         )
     };
 
-    let output = Command::new("powershell")
+    let output = silent_cmd("powershell")
         .args(["-NoProfile", "-Command", &script])
         .output()?;
 

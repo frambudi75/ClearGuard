@@ -1,10 +1,9 @@
 use crate::db::DbState;
-use crate::error::{AppError, AppResult};
+use crate::error::{silent_cmd, AppError, AppResult};
 use chrono::Utc;
 use rusqlite::params;
 use serde::Serialize;
 use std::fs;
-use std::process::Command;
 use tauri::{AppHandle, State};
 
 #[derive(Debug, Serialize, Clone)]
@@ -116,7 +115,7 @@ pub async fn set_safe_dns(provider: String) -> AppResult<String> {
                 _ => return Err(AppError::Validation("Unknown DNS provider".into())),
             };
 
-            let output = Command::new("powershell")
+            let output = silent_cmd("powershell")
                 .args(["-NoProfile", "-Command", script])
                 .output()?;
 
@@ -227,7 +226,7 @@ pub fn restart_as_admin(app: AppHandle) -> AppResult<()> {
     {
         let exe = std::env::current_exe()?;
         let exe_escaped = exe.to_string_lossy().replace('\'', "''");
-        let status = Command::new("powershell")
+        let status = silent_cmd("powershell")
             .args([
                 "-NoProfile",
                 "-Command",
@@ -418,7 +417,7 @@ pub fn notify_windows_toast(title: &str, body: &str) {
                  $toast = [Windows.UI.Notifications.ToastNotification]::new($xml); \
                  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('ClearGuard').Show($toast)"
             );
-            let _ = Command::new("powershell")
+            let _ = silent_cmd("powershell")
                 .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
                 .output();
         });
@@ -560,7 +559,7 @@ $tailor = (Get-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersi
   tailor_disabled = ($tailor -eq 0)
 } | ConvertTo-Json -Compress
 "#;
-            let out = Command::new("powershell")
+            let out = silent_cmd("powershell")
                 .args(["-NoProfile", "-Command", script])
                 .output()?;
             let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -634,7 +633,7 @@ pub async fn set_privacy_tweak(id: String, enabled: bool) -> AppResult<()> {
                 "if (-not (Test-Path '{path}')) {{ New-Item -Path '{path}' -Force | Out-Null }}; \
                  Set-ItemProperty -Path '{path}' -Name '{name}' -Value {val} -Type DWord -Force"
             );
-            let out = Command::new("powershell")
+            let out = silent_cmd("powershell")
                 .args(["-NoProfile", "-Command", &script])
                 .output()?;
 
@@ -719,4 +718,322 @@ pub fn export_activity_report(db: State<'_, DbState>, format: String) -> AppResu
     }
 
     Ok(out_path.to_string_lossy().to_string())
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub release_notes: Option<String>,
+    pub download_url: Option<String>,
+    pub status_message: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct RamOptimizeResult {
+    pub trimmed_processes: u32,
+    pub freed_bytes: u64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct OptimizerState {
+    pub transparency_disabled: bool,
+    pub animations_reduced: bool,
+    pub delivery_opt_disabled: bool,
+    pub power_plan: String,
+}
+
+fn parse_semver(v: &str) -> (u64, u64, u64) {
+    let clean = v.trim().trim_start_matches('v');
+    let mut parts = clean.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+pub async fn check_for_updates() -> AppResult<UpdateCheckResult> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let current_clone = current.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let script = r#"
+try {
+  $resp = Invoke-RestMethod -Uri 'https://api.github.com/repos/frambudi75/ClearGuard/releases/latest' -Headers @{ 'User-Agent' = 'ClearGuard-Updater' } -TimeoutSec 15
+  $asset = $resp.assets | Where-Object { $_.name -like '*-setup.exe' } | Select-Object -First 1
+  [PSCustomObject]@{
+    ok = $true
+    tag = $resp.tag_name
+    body = $resp.body
+    url = if ($asset) { $asset.browser_download_url } else { $null }
+  } | ConvertTo-Json -Compress
+} catch {
+  [PSCustomObject]@{
+    ok = $false
+    err = $_.Exception.Message
+  } | ConvertTo-Json -Compress
+}
+"#;
+        let out = silent_cmd("powershell")
+            .args(["-NoProfile", "-Command", script])
+            .output()?;
+        let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+
+        if !v["ok"].as_bool().unwrap_or(false) {
+            return Ok(UpdateCheckResult {
+                current_version: current_clone,
+                latest_version: None,
+                update_available: false,
+                release_notes: None,
+                download_url: None,
+                status_message: "No public release found yet on GitHub (or repository is private).".into(),
+            });
+        }
+
+        let tag = v["tag"].as_str().unwrap_or("").to_string();
+        let update_available = parse_semver(&tag) > parse_semver(&current_clone);
+        let status_message = if update_available {
+            format!("New version {} is available.", tag)
+        } else {
+            format!("You are on the latest version (v{}).", current_clone)
+        };
+
+        Ok(UpdateCheckResult {
+            current_version: current_clone,
+            latest_version: Some(tag),
+            update_available,
+            release_notes: v["body"].as_str().map(String::from),
+            download_url: v["url"].as_str().map(String::from),
+            status_message,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("Update check failed: {}", e)))?
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(app: AppHandle, download_url: String) -> AppResult<()> {
+    if !download_url.starts_with("https://github.com/")
+        && !download_url.starts_with("https://objects.githubusercontent.com/")
+    {
+        return Err(AppError::Validation("Untrusted update download URL".into()));
+    }
+
+    let installer_path = tauri::async_runtime::spawn_blocking(move || -> AppResult<String> {
+        let temp_dir = std::env::temp_dir();
+        let target = temp_dir.join("ClearGuard_Update_Setup.exe");
+        let target_str = target.to_string_lossy().to_string();
+        let url_esc = download_url.replace('\'', "''");
+        let target_esc = target_str.replace('\'', "''");
+
+        let dl = silent_cmd("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!("Invoke-WebRequest -Uri '{url_esc}' -OutFile '{target_esc}' -UseBasicParsing -TimeoutSec 120"),
+            ])
+            .output()?;
+
+        if !dl.status.success() || !target.exists() {
+            return Err(AppError::Operation("Failed to download update installer".into()));
+        }
+        Ok(target_str)
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("Update download task failed: {}", e)))??;
+
+    let esc = installer_path.replace('\'', "''");
+    let _ = silent_cmd("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!("Start-Process -FilePath '{esc}'"),
+        ])
+        .spawn();
+
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn optimize_ram() -> AppResult<RamOptimizeResult> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        let before_used = sys.used_memory();
+        let mut trimmed = 0u32;
+
+        #[cfg(target_os = "windows")]
+        {
+            use windows::Win32::Foundation::CloseHandle;
+            use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+            use windows::Win32::System::Threading::{
+                OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_SET_QUOTA,
+            };
+
+            let current_pid = std::process::id();
+            for (pid, _proc) in sys.processes() {
+                let p_id = pid.as_u32();
+                if p_id <= 4 || p_id == current_pid {
+                    continue;
+                }
+                unsafe {
+                    if let Ok(handle) =
+                        OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, false, p_id)
+                    {
+                        if EmptyWorkingSet(handle).is_ok() {
+                            trimmed += 1;
+                        }
+                        let _ = CloseHandle(handle);
+                    }
+                }
+            }
+        }
+
+        sys.refresh_memory();
+        let after_used = sys.used_memory();
+        let freed_bytes = before_used.saturating_sub(after_used);
+
+        Ok(RamOptimizeResult {
+            trimmed_processes: trimmed,
+            freed_bytes,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("RAM optimize task failed: {}", e)))?
+}
+
+#[tauri::command]
+pub async fn flush_dns() -> AppResult<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(target_os = "windows")]
+        {
+            let out = silent_cmd("ipconfig").arg("/flushdns").output()?;
+            if out.status.success() {
+                return Ok("Windows DNS resolver cache flushed.".to_string());
+            }
+            return Err(AppError::Operation("Failed to flush DNS cache".into()));
+        }
+        #[cfg(not(target_os = "windows"))]
+        Ok("Only supported on Windows".to_string())
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("Flush DNS failed: {}", e)))?
+}
+
+#[tauri::command]
+pub async fn get_optimizer_state() -> AppResult<OptimizerState> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(target_os = "windows")]
+        {
+            let script = r#"
+$trans = (Get-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name 'EnableTransparency' -ErrorAction SilentlyContinue).EnableTransparency
+$anim = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop\WindowMetrics' -Name 'MinAnimate' -ErrorAction SilentlyContinue).MinAnimate
+$do = (Get-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings' -Name 'DODownloadMode' -ErrorAction SilentlyContinue).DODownloadMode
+$plan = (powercfg /getactivescheme) -join ' '
+[PSCustomObject]@{
+  transparency_disabled = ($trans -eq 0)
+  animations_reduced = ($anim -eq '0')
+  delivery_opt_disabled = ($do -eq 0)
+  power_plan = if ($plan -match '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c') { 'high' } else { 'balanced' }
+} | ConvertTo-Json -Compress
+"#;
+            let out = silent_cmd("powershell")
+                .args(["-NoProfile", "-Command", script])
+                .output()?;
+            let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+
+            return Ok(OptimizerState {
+                transparency_disabled: v["transparency_disabled"].as_bool().unwrap_or(false),
+                animations_reduced: v["animations_reduced"].as_bool().unwrap_or(false),
+                delivery_opt_disabled: v["delivery_opt_disabled"].as_bool().unwrap_or(false),
+                power_plan: v["power_plan"].as_str().unwrap_or("balanced").to_string(),
+            });
+        }
+        #[cfg(not(target_os = "windows"))]
+        Ok(OptimizerState {
+            transparency_disabled: false,
+            animations_reduced: false,
+            delivery_opt_disabled: false,
+            power_plan: "balanced".into(),
+        })
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("Optimizer state check failed: {}", e)))?
+}
+
+#[tauri::command]
+pub async fn set_optimizer_tweak(id: String, enabled: bool) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            let script = match id.as_str() {
+                "transparency" => {
+                    let val = if enabled { 0 } else { 1 };
+                    format!(
+                        "Set-ItemProperty -Path 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize' -Name 'EnableTransparency' -Value {val} -Type DWord -Force"
+                    )
+                }
+                "animations" => {
+                    let val = if enabled { "0" } else { "1" };
+                    format!(
+                        "Set-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop\\WindowMetrics' -Name 'MinAnimate' -Value '{val}' -Type String -Force"
+                    )
+                }
+                "delivery_opt" => {
+                    let val = if enabled { 0 } else { 1 };
+                    format!(
+                        "$p = 'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings'; if (-not (Test-Path $p)) {{ New-Item -Path $p -Force | Out-Null }}; Set-ItemProperty -Path $p -Name 'DODownloadMode' -Value {val} -Type DWord -Force"
+                    )
+                }
+                _ => return Err(AppError::Validation("Unknown optimizer tweak".into())),
+            };
+
+            let out = silent_cmd("powershell")
+                .args(["-NoProfile", "-Command", &script])
+                .output()?;
+            if !out.status.success() {
+                return Err(AppError::Operation("Failed to apply optimizer tweak".into()));
+            }
+            return Ok(());
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (id, enabled);
+            Ok(())
+        }
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("Optimizer update failed: {}", e)))?
+}
+
+#[tauri::command]
+pub async fn set_power_plan(plan: String) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "windows")]
+        {
+            let guid = match plan.as_str() {
+                "high" => "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+                "balanced" => "381b4222-f694-41f0-9685-ff5bb260df2e",
+                _ => return Err(AppError::Validation("Invalid power plan".into())),
+            };
+            let out = silent_cmd("powercfg").args(["/setactive", guid]).output()?;
+            if !out.status.success() {
+                return Err(AppError::Operation("Failed to switch power plan".into()));
+            }
+            return Ok(());
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = plan;
+            Ok(())
+        }
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("Power plan switch failed: {}", e)))?
 }

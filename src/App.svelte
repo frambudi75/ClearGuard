@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { LayoutDashboard, Shield, Activity, ShieldBan, HardDrive, GlobeLock, Usb, History, Settings, Info } from 'lucide-svelte';
+  import { LayoutDashboard, Shield, Activity, ShieldBan, HardDrive, GlobeLock, Usb, Zap, History, Settings, Info } from 'lucide-svelte';
   import OverviewView from './views/OverviewView.svelte';
   import ScannerView from './views/ScannerView.svelte';
   import MonitorView from './views/MonitorView.svelte';
@@ -8,13 +8,14 @@
   import CleanerView from './views/CleanerView.svelte';
   import BrowserShieldView from './views/BrowserShieldView.svelte';
   import UsbPrivacyView from './views/UsbPrivacyView.svelte';
+  import OptimizerView from './views/OptimizerView.svelte';
   import HistoryView from './views/HistoryView.svelte';
   import ShieldSettingsView from './views/ShieldSettingsView.svelte';
   import AboutView from './views/AboutView.svelte';
   import { ipc, isTauriRuntime } from './lib/ipc';
   import logoImg from './assets/logo.jpg';
 
-  type TabId = 'overview' | 'scanner' | 'monitor' | 'firewall' | 'cleaner' | 'browser' | 'usb' | 'history' | 'settings' | 'about';
+  type TabId = 'overview' | 'scanner' | 'monitor' | 'firewall' | 'cleaner' | 'browser' | 'usb' | 'optimizer' | 'history' | 'settings' | 'about';
 
   let activeTab = $state<TabId>('overview');
   let isAdmin = $state(false);
@@ -27,6 +28,7 @@
     { id: 'cleaner', label: 'Storage Cleaner', icon: HardDrive },
     { id: 'browser', label: 'Browser Shield', icon: GlobeLock },
     { id: 'usb', label: 'USB & Privacy', icon: Usb },
+    { id: 'optimizer', label: 'Optimizer', icon: Zap },
     { id: 'history', label: 'Activity History', icon: History },
     { id: 'settings', label: 'DNS & Settings', icon: Settings },
     { id: 'about', label: 'About', icon: Info },
@@ -88,7 +90,7 @@
       </div>
       <div class="flex items-center justify-between text-[11px]">
         <span class="text-[#64748B]">Version</span>
-        <span class="mono text-[#64748B]">v0.2.0</span>
+        <span class="mono text-[#64748B]">v0.3.0</span>
       </div>
     </div>
   </aside>
@@ -116,6 +118,9 @@
       </div>
       <div class:hidden={activeTab !== 'usb'}>
         <UsbPrivacyView />
+      </div>
+      <div class:hidden={activeTab !== 'optimizer'}>
+        <OptimizerView />
       </div>
       <div class:hidden={activeTab !== 'history'}>
         <HistoryView />

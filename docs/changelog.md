@@ -4,6 +4,17 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.3.0] — 2026-12-07
+### Added
+* **Auto-Check & Auto-Update via GitHub Releases:** Pengecekan versi terbaru dan unduh/install installer NSIS langsung dari menu **About** serta menu **Check for Updates** di *System Tray*.
+* **Windows Optimizer (`OptimizerView`):** *Trim Idle RAM* (Win32 `EmptyWorkingSet`), daftar *Top Heavy Apps* dengan tombol *End App*, *Flush DNS Cache*, *Power Plan Switcher*, serta toggle kurangi animasi, efek transparansi, dan Windows Update P2P.
+
+### Fixed
+* **Zero Console Flicker (`CREATE_NO_WINDOW`):** Seluruh eksekusi `powershell`, `netsh`, `netstat`, `ipconfig`, dan `powercfg` kini menggunakan `0x08000000` agar tidak pernah memunculkan jendela konsol hitam.
+* **Startup Monitor:** Merapikan kolom `Location` agar tombol `Disable/Enable` tidak terpotong, serta menambahkan elevasi UAC *on-demand* otomatis untuk item startup `HKLM`.
+
+---
+
 ## [0.2.0] — 2026-12-06
 ### Added
 * **Real-Time Overview Metrics:** Polling ringan setiap 2 detik untuk CPU, RAM, dan Disk saat dashboard terbuka.

@@ -1,5 +1,5 @@
 use crate::db::{get_setting_bool, insert_incident, DbState};
-use crate::error::{AppError, AppResult};
+use crate::error::{silent_cmd, AppError, AppResult};
 use crate::quarantine::compute_sha256;
 use chrono::Utc;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -453,7 +453,7 @@ pub fn get_signature_stats(db: State<'_, DbState>) -> AppResult<SignatureStats> 
 #[tauri::command]
 pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<SignatureSyncResult> {
     let hashes = tauri::async_runtime::spawn_blocking(|| -> AppResult<Vec<String>> {
-        let output = std::process::Command::new("powershell")
+        let output = silent_cmd("powershell")
             .args([
                 "-NoProfile",
                 "-Command",

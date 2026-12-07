@@ -84,6 +84,14 @@
     }
   }
 
+  function formatStartupLocation(loc: string): string {
+    const up = loc.toUpperCase();
+    if (up.includes('STARTUP')) return 'Startup Folder';
+    if (up.includes('HKLM')) return 'System Registry (HKLM)';
+    if (up.includes('HKCU') || up.includes('HKU\\')) return 'User Registry (HKCU)';
+    return loc;
+  }
+
   onMount(() => {
     refreshCurrent();
   });
@@ -271,20 +279,22 @@
   {:else}
     <div class="overflow-hidden rounded-lg border border-[#1F2937] bg-[#111827]">
       <div class="max-h-[500px] overflow-y-auto">
-        <table class="w-full text-left text-xs">
+        <table class="w-full table-fixed text-left text-xs">
           <thead class="sticky top-0 border-b border-[#1F2937] bg-[#111827] uppercase text-[#94A3B8]">
             <tr>
-              <th class="px-4 py-2.5">Application</th>
-              <th class="px-4 py-2.5">Location</th>
-              <th class="px-4 py-2.5">Status</th>
-              <th class="px-4 py-2.5 text-right">Action</th>
+              <th class="w-[38%] px-4 py-2.5">Application</th>
+              <th class="w-[30%] px-4 py-2.5">Location</th>
+              <th class="w-[16%] px-4 py-2.5">Status</th>
+              <th class="w-[16%] px-4 py-2.5 text-right">Action</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[#1F2937]">
             {#each startupItems as item}
               <tr class="hover:bg-[#1E293B]/40" title={item.command}>
-                <td class="px-4 py-2.5 font-medium text-[#F8FAFC]">{item.name}</td>
-                <td class="px-4 py-2.5 text-[#94A3B8]">{item.location}</td>
+                <td class="truncate px-4 py-2.5 font-medium text-[#F8FAFC]">{item.name}</td>
+                <td class="truncate px-4 py-2.5 text-[#94A3B8]" title={item.location}>
+                  {formatStartupLocation(item.location)}
+                </td>
                 <td class="px-4 py-2.5">
                   <span class="rounded px-2 py-0.5 text-[11px] {item.enabled ? 'bg-[#10B981]/15 text-[#10B981]' : 'bg-[#1E293B] text-[#64748B]'}">
                     {item.enabled ? 'Enabled' : 'Disabled'}

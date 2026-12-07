@@ -191,3 +191,24 @@ export interface ScanHistoryRecord {
   started_at: string;
   finished_at: string | null;
 }
+
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string | null;
+  update_available: boolean;
+  release_notes: string | null;
+  download_url: string | null;
+  status_message: string;
+}
+
+export interface RamOptimizeResult {
+  trimmed_processes: number;
+  freed_bytes: number;
+}
+
+export interface OptimizerState {
+  transparency_disabled: boolean;
+  animations_reduced: boolean;
+  delivery_opt_disabled: boolean;
+  power_plan: string;
+}

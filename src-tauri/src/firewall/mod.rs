@@ -1,9 +1,8 @@
 use crate::db::{DbState, FirewallRuleRecord};
-use crate::error::{AppError, AppResult};
+use crate::error::{silent_cmd, AppError, AppResult};
 use chrono::Utc;
 use rusqlite::params;
 use serde::Deserialize;
-use std::process::Command;
 use tauri::State;
 
 #[derive(Debug, Deserialize)]
@@ -73,7 +72,7 @@ fn apply_windows_firewall_rule(rule: &NewFirewallRule) -> AppResult<()> {
         }
     }
 
-    let output = Command::new("netsh").args(&args).output()?;
+    let output = silent_cmd("netsh").args(&args).output()?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -93,7 +92,7 @@ fn apply_windows_firewall_rule(_rule: &NewFirewallRule) -> AppResult<()> {
 
 #[cfg(target_os = "windows")]
 fn remove_windows_firewall_rule(rule_name: &str) -> AppResult<()> {
-    let output = Command::new("netsh")
+    let output = silent_cmd("netsh")
         .args([
             "advfirewall",
             "firewall",
@@ -234,7 +233,7 @@ pub fn toggle_firewall_rule(
     #[cfg(target_os = "windows")]
     {
         let enable_arg = if enabled { "yes" } else { "no" };
-        let output = Command::new("netsh")
+        let output = silent_cmd("netsh")
             .args([
                 "advfirewall",
                 "firewall",

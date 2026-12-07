@@ -40,14 +40,30 @@ pub fn run() {
         .manage(MonitorState::default())
         .setup(|app| {
             let open_item = MenuItem::with_id(app, "open", "Open ClearGuard", true, None::<&str>)?;
+            let update_item =
+                MenuItem::with_id(app, "check_update", "Check for Updates", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit ClearGuard", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&open_item, &quit_item])?;
+            let tray_menu = Menu::with_items(app, &[&open_item, &update_item, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::with_id("clearguard-tray")
                 .menu(&tray_menu)
                 .tooltip("ClearGuard — Protected")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show_or_recreate_main_window(app),
+                    "check_update" => {
+                        let app_handle = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            if let Ok(res) = shield::check_for_updates().await {
+                                shield::notify_windows_toast(
+                                    "ClearGuard Update Check",
+                                    &res.status_message,
+                                );
+                                if res.update_available {
+                                    show_or_recreate_main_window(&app_handle);
+                                }
+                            }
+                        });
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -137,6 +153,13 @@ pub fn run() {
             shield::get_privacy_tweaks,
             shield::set_privacy_tweak,
             shield::export_activity_report,
+            shield::check_for_updates,
+            shield::download_and_install_update,
+            shield::optimize_ram,
+            shield::flush_dns,
+            shield::get_optimizer_state,
+            shield::set_optimizer_tweak,
+            shield::set_power_plan,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ClearGuard");
