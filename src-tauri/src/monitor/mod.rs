@@ -820,7 +820,13 @@ pub fn spawn_process_guard(app: AppHandle) {
                 continue;
             }
 
-            sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            sys.refresh_processes_specifics(
+                sysinfo::ProcessesToUpdate::All,
+                true,
+                sysinfo::ProcessRefreshKind::nothing()
+                    .with_cmd(sysinfo::UpdateKind::OnlyIfNotSet)
+                    .with_exe(sysinfo::UpdateKind::OnlyIfNotSet),
+            );
             let whitelist = app
                 .try_state::<DbState>()
                 .map(|db| load_process_whitelist(&db))
@@ -828,10 +834,9 @@ pub fn spawn_process_guard(app: AppHandle) {
 
             for (pid, proc_) in sys.processes() {
                 let pid_u32 = pid.as_u32();
-                if seen_pids.contains(&pid_u32) {
+                if !seen_pids.insert(pid_u32) {
                     continue;
                 }
-                seen_pids.insert(pid_u32);
 
                 let name = proc_.name().to_string_lossy().to_string();
                 let exe_path = proc_

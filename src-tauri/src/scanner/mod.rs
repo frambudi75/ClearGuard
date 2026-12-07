@@ -418,6 +418,62 @@ pub fn spawn_download_watcher(app: AppHandle) {
                 .collect();
 
         let in_flight: Arc<Mutex<HashSet<PathBuf>>> = Arc::new(Mutex::new(HashSet::new()));
+        let yara_rules = Arc::new(compile_builtin_yara_rules());
+        let (job_tx, job_rx) = std::sync::mpsc::sync_channel::<PathBuf>(64);
+        let shared_rx = Arc::new(Mutex::new(job_rx));
+
+        // Bounded 2-worker pool so mass file extractions never spike threads/CPU/RAM
+        for _ in 0..2 {
+            let rx_clone = Arc::clone(&shared_rx);
+            let app_clone = app.clone();
+            let in_flight_clone = Arc::clone(&in_flight);
+            let rules_clone = Arc::clone(&yara_rules);
+
+            std::thread::spawn(move || loop {
+                let next_path = {
+                    let Ok(guard) = rx_clone.lock() else { break };
+                    guard.recv()
+                };
+                let Ok(path) = next_path else { break };
+
+                if wait_until_file_stable(&path) {
+                    let sig_map = app_clone
+                        .try_state::<DbState>()
+                        .map(|db| load_signature_map(&db));
+
+                    if let Some((_hash, threat_name)) =
+                        evaluate_file(&path, sig_map.as_ref(), rules_clone.as_ref().as_ref())
+                    {
+                        if let Some(db_state) = app_clone.try_state::<DbState>() {
+                            if let Ok(conn) = db_state.conn.lock() {
+                                let target_str = path.to_string_lossy().to_string();
+                                if let Ok(incident) = insert_incident(
+                                    &conn,
+                                    "malware_download",
+                                    "high",
+                                    None,
+                                    None,
+                                    None,
+                                    Some(&target_str),
+                                    "alerted",
+                                    &format!("Suspicious downloaded file detected: {}", threat_name),
+                                ) {
+                                    crate::shield::notify_windows_toast(
+                                        "ClearGuard: Suspicious Download",
+                                        &format!("{} ({})", threat_name, target_str),
+                                    );
+                                    let _ = app_clone.emit("security:incident_detected", incident);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Ok(mut guard) = in_flight_clone.lock() {
+                    guard.remove(&path);
+                }
+            });
+        }
 
         for res in rx {
             let Ok(event) = res else { continue };
@@ -445,55 +501,13 @@ pub fn spawn_download_watcher(app: AppHandle) {
                     continue;
                 }
 
-                // Deduplicate concurrent events and inspect each file in its own non-blocking worker
-                {
-                    let Ok(mut guard) = in_flight.lock() else { continue };
-                    if guard.contains(&path) {
-                        continue;
-                    }
-                    guard.insert(path.clone());
+                let Ok(mut guard) = in_flight.lock() else { continue };
+                if guard.contains(&path) {
+                    continue;
                 }
-
-                let app_clone = app.clone();
-                let in_flight_clone = Arc::clone(&in_flight);
-                std::thread::spawn(move || {
-                    if wait_until_file_stable(&path) {
-                        let sig_map = app_clone
-                            .try_state::<DbState>()
-                            .map(|db| load_signature_map(&db));
-                        let yara_rules = compile_builtin_yara_rules();
-
-                        if let Some((_hash, threat_name)) =
-                            evaluate_file(&path, sig_map.as_ref(), yara_rules.as_ref())
-                        {
-                            if let Some(db_state) = app_clone.try_state::<DbState>() {
-                                if let Ok(conn) = db_state.conn.lock() {
-                                    let target_str = path.to_string_lossy().to_string();
-                                    if let Ok(incident) = insert_incident(
-                                        &conn,
-                                        "malware_download",
-                                        "high",
-                                        None,
-                                        None,
-                                        None,
-                                        Some(&target_str),
-                                        "alerted",
-                                        &format!("Suspicious downloaded file detected: {}", threat_name),
-                                    ) {
-                                        crate::shield::notify_windows_toast(
-                                            "ClearGuard: Suspicious Download",
-                                            &format!("{} ({})", threat_name, target_str),
-                                        );
-                                        let _ = app_clone.emit("security:incident_detected", incident);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if let Ok(mut guard) = in_flight_clone.lock() {
-                        guard.remove(&path);
-                    }
-                });
+                if job_tx.try_send(path.clone()).is_ok() {
+                    guard.insert(path);
+                }
             }
         }
     });
