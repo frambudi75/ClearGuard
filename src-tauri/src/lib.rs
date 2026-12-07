@@ -87,6 +87,7 @@ pub fn run() {
             scanner::spawn_download_watcher(app.handle().clone());
             scanner::spawn_ransomware_guard(app.handle().clone());
             monitor::spawn_process_guard(app.handle().clone());
+            cleaner::spawn_auto_cleaner(app.handle().clone());
 
             if let Some(db_state) = app.try_state::<db::DbState>() {
                 monitor::ensure_autostart_on_launch(&db_state);
@@ -141,6 +142,8 @@ pub fn run() {
             cleaner::execute_clean,
             cleaner::find_large_files,
             cleaner::delete_large_file,
+            cleaner::get_auto_clean,
+            cleaner::set_auto_clean,
             shield::inspect_hosts_file,
             shield::set_safe_dns,
             shield::get_whitelists,

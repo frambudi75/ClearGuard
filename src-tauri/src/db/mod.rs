@@ -189,6 +189,8 @@ fn seed_default_settings(conn: &Connection) -> AppResult<()> {
         ("guard_cmd_phishing", "true"),
         ("guard_browser_shield", "true"),
         ("guard_ransomware", "true"),
+        ("auto_clean_enabled", "false"),
+        ("last_auto_clean_at", ""),
     ];
     for (key, value) in defaults {
         conn.execute(

@@ -1,11 +1,11 @@
-use crate::db::DbState;
-use crate::error::{AppError, AppResult};
-use chrono::Utc;
+use crate::db::{get_setting_bool, set_setting, DbState};
+use crate::error::{silent_cmd, AppError, AppResult};
+use chrono::{DateTime, Utc};
 use rusqlite::params;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 use walkdir::WalkDir;
 
 #[derive(Debug, Serialize, Clone)]
@@ -94,8 +94,40 @@ fn category_paths(category: &str) -> (String, Vec<PathBuf>) {
             }
             ("Application Crash Dumps".to_string(), paths)
         }
+        "windows_update" => (
+            "Windows Update Download Cache".to_string(),
+            vec![win_dir.join("SoftwareDistribution").join("Download")],
+        ),
+        "thumbnail_cache" => {
+            let mut paths = Vec::new();
+            if let Some(la) = local_app {
+                paths.push(la.join("Microsoft").join("Windows").join("Explorer"));
+            }
+            ("Windows Thumbnail Cache".to_string(), paths)
+        }
+        "dev_caches" => {
+            let mut paths = Vec::new();
+            if let Some(la) = local_app {
+                paths.push(la.join("npm-cache"));
+                paths.push(la.join("pip").join("cache"));
+            }
+            ("Developer Package Caches (npm / pip)".to_string(), paths)
+        }
+        "recycle_bin" => ("Windows Recycle Bin".to_string(), Vec::new()),
         _ => (category.to_string(), Vec::new()),
     }
+}
+
+fn is_category_file_match(category: &str, path: &Path) -> bool {
+    if category == "thumbnail_cache" {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        return name.starts_with("thumbcache_") && name.ends_with(".db");
+    }
+    true
 }
 
 fn load_whitelisted_folders(db: &DbState) -> Vec<String> {
@@ -130,6 +162,34 @@ pub async fn analyze_junk(
         let mut total_bytes = 0u64;
 
         for cat in categories {
+            if cat == "recycle_bin" {
+                #[cfg(target_os = "windows")]
+                {
+                    let out = silent_cmd("powershell")
+                        .args([
+                            "-NoProfile",
+                            "-Command",
+                            "$s = (New-Object -ComObject Shell.Application).NameSpace(0x0a).Items(); [PSCustomObject]@{ count = $s.Count; bytes = ($s | Measure-Object -Property Size -Sum).Sum } | ConvertTo-Json -Compress",
+                        ])
+                        .output();
+                    if let Ok(o) = out {
+                        let v: serde_json::Value =
+                            serde_json::from_slice(&o.stdout).unwrap_or_default();
+                        let c = v["count"].as_u64().unwrap_or(0);
+                        let b = v["bytes"].as_u64().unwrap_or(0);
+                        total_files += c;
+                        total_bytes += b;
+                        results.push(CleanCategoryPreview {
+                            category: cat,
+                            label: "Windows Recycle Bin".to_string(),
+                            file_count: c,
+                            total_bytes: b,
+                        });
+                        continue;
+                    }
+                }
+            }
+
             let (label, roots) = category_paths(&cat);
             let mut cat_files = 0u64;
             let mut cat_bytes = 0u64;
@@ -142,6 +202,7 @@ pub async fn analyze_junk(
                     let p = entry.path();
                     if entry.file_type().is_file()
                         && is_safe_target(p)
+                        && is_category_file_match(&cat, p)
                         && !is_whitelisted(p, &whitelist)
                     {
                         if let Ok(meta) = entry.metadata() {
@@ -187,6 +248,17 @@ pub async fn execute_clean(
             let start = std::time::Instant::now();
 
             for cat in &categories {
+                if cat == "recycle_bin" {
+                    #[cfg(target_os = "windows")]
+                    {
+                        let _ = silent_cmd("powershell")
+                            .args(["-NoProfile", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"])
+                            .output();
+                        files_deleted += 1;
+                        continue;
+                    }
+                }
+
                 let (_label, roots) = category_paths(cat);
                 for root in roots {
                     if !root.exists() || !is_safe_target(&root) {
@@ -196,6 +268,7 @@ pub async fn execute_clean(
                         let p = entry.path();
                         if entry.file_type().is_file()
                             && is_safe_target(p)
+                            && is_category_file_match(cat, p)
                             && !is_whitelisted(p, &whitelist)
                         {
                             let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -294,4 +367,110 @@ pub fn delete_large_file(db: State<'_, DbState>, file_path: String) -> AppResult
     let size = fs::metadata(&path)?.len();
     fs::remove_file(&path)?;
     Ok(size)
+}
+
+#[tauri::command]
+pub fn get_auto_clean(db: State<'_, DbState>) -> AppResult<bool> {
+    let conn = db
+        .conn
+        .lock()
+        .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
+    Ok(get_setting_bool(&conn, "auto_clean_enabled", false))
+}
+
+#[tauri::command]
+pub fn set_auto_clean(db: State<'_, DbState>, enabled: bool) -> AppResult<()> {
+    let conn = db
+        .conn
+        .lock()
+        .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
+    set_setting(
+        &conn,
+        "auto_clean_enabled",
+        if enabled { "true" } else { "false" },
+    )
+}
+
+/// Runs automatic safe Disk Cleanup once every 7 days when `auto_clean_enabled` is true.
+pub fn spawn_auto_cleaner(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+
+        let should_run = app
+            .try_state::<DbState>()
+            .and_then(|db| {
+                let conn = db.conn.lock().ok()?;
+                if !get_setting_bool(&conn, "auto_clean_enabled", false) {
+                    return Some(false);
+                }
+                let last_str: String = conn
+                    .query_row(
+                        "SELECT value FROM app_settings WHERE key = 'last_auto_clean_at'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or_default();
+
+                if last_str.trim().is_empty() {
+                    return Some(true);
+                }
+                if let Ok(last_dt) = DateTime::parse_from_rfc3339(&last_str) {
+                    let elapsed = Utc::now().signed_duration_since(last_dt.with_timezone(&Utc));
+                    return Some(elapsed.num_days() >= 7);
+                }
+                Some(true)
+            })
+            .unwrap_or(false);
+
+        if should_run {
+            if let Some(db_state) = app.try_state::<DbState>() {
+                let whitelist = load_whitelisted_folders(&db_state);
+                let mut reclaimed = 0u64;
+                let mut deleted = 0u64;
+                let auto_cats = ["user_temp", "browser_cache", "crash_dumps"];
+                for cat in auto_cats {
+                    let (_label, roots) = category_paths(cat);
+                    for root in roots {
+                        if !root.exists() || !is_safe_target(&root) {
+                            continue;
+                        }
+                        for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+                            let p = entry.path();
+                            if entry.file_type().is_file()
+                                && is_safe_target(p)
+                                && !is_whitelisted(p, &whitelist)
+                            {
+                                let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+                                if fs::remove_file(p).is_ok() {
+                                    deleted += 1;
+                                    reclaimed += size;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let now = Utc::now().to_rfc3339();
+                if let Ok(conn) = db_state.conn.lock() {
+                    let _ = set_setting(&conn, "last_auto_clean_at", &now);
+                    if deleted > 0 {
+                        let _ = conn.execute(
+                            "INSERT INTO scan_history (scan_type, files_scanned, bytes_reclaimed, duration_ms, status, started_at, finished_at)
+                             VALUES ('cleaner', ?1, ?2, 0, 'completed', ?3, ?3)",
+                            params![deleted as i64, reclaimed as i64, now],
+                        );
+                    }
+                }
+                if reclaimed > 0 {
+                    let mb = reclaimed as f64 / (1024.0 * 1024.0);
+                    crate::shield::notify_windows_toast(
+                        "ClearGuard Auto-Clean",
+                        &format!("Cleaned {} temporary files ({:.1} MB freed).", deleted, mb),
+                    );
+                }
+            }
+        }
+
+        std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+    });
 }

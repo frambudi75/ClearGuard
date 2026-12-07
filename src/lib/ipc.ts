@@ -95,6 +95,8 @@ export const ipc = {
     invoke<LargeFileItem[]>('find_large_files', { rootPath, minSizeMb }),
   deleteLargeFile: (filePath: string) =>
     invoke<number>('delete_large_file', { filePath }),
+  getAutoClean: () => invoke<boolean>('get_auto_clean'),
+  setAutoClean: (enabled: boolean) => invoke<void>('set_auto_clean', { enabled }),
 
   inspectHostsFile: () => invoke<HostsEntry[]>('inspect_hosts_file'),
   setSafeDns: (provider: 'cloudflare_malware' | 'quad9' | 'dhcp') =>

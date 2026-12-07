@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { Search, Trash2, FolderSearch } from 'lucide-svelte';
   import { formatBytes, ipc, isTauriRuntime } from '../lib/ipc';
   import type { CleanPreview, CleanResult, LargeFileItem } from '../lib/types';
@@ -8,9 +9,14 @@
     { id: 'windows_temp', label: 'Windows Temporary Files (C:\\Windows\\Temp)' },
     { id: 'browser_cache', label: 'Browser Cache (Chrome / Edge)' },
     { id: 'crash_dumps', label: 'Application Crash Dumps' },
+    { id: 'thumbnail_cache', label: 'Windows Thumbnail Cache' },
+    { id: 'windows_update', label: 'Windows Update Download Cache' },
+    { id: 'dev_caches', label: 'Developer Package Caches (npm / pip)' },
+    { id: 'recycle_bin', label: 'Windows Recycle Bin' },
   ];
 
-  let selected = $state<string[]>(['user_temp', 'browser_cache', 'crash_dumps']);
+  let selected = $state<string[]>(['user_temp', 'browser_cache', 'crash_dumps', 'thumbnail_cache']);
+  let autoClean = $state(false);
   let preview = $state<CleanPreview | null>(null);
   let cleanResult = $state<CleanResult | null>(null);
   let analyzing = $state(false);
@@ -96,12 +102,45 @@
       error = String(e);
     }
   }
+
+  async function toggleAutoClean(val: boolean) {
+    autoClean = val;
+    if (isTauriRuntime()) {
+      try {
+        await ipc.setAutoClean(val);
+      } catch (e) {
+        error = String(e);
+      }
+    }
+  }
+
+  onMount(async () => {
+    if (isTauriRuntime()) {
+      try {
+        autoClean = await ipc.getAutoClean();
+      } catch {
+        // ignore
+      }
+    }
+  });
 </script>
 
 <div class="space-y-5">
-  <div>
-    <h1 class="text-lg font-semibold text-[#F8FAFC]">Storage Analyzer & Safe Junk Cleaner</h1>
-    <p class="text-sm text-[#94A3B8]">Mandatory Dry-Run preview before deletion. System directories and .git folders are strictly protected.</p>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h1 class="text-lg font-semibold text-[#F8FAFC]">Storage Analyzer & Safe Junk Cleaner</h1>
+      <p class="text-sm text-[#94A3B8]">Disk Cleanup categories with mandatory Dry-Run preview. System directories and .git folders are protected.</p>
+    </div>
+
+    <label class="flex items-center gap-2 rounded-md border border-[#1F2937] bg-[#111827] px-3 py-2 text-xs text-[#F8FAFC] cursor-pointer">
+      <input
+        type="checkbox"
+        checked={autoClean}
+        onchange={(e) => toggleAutoClean(e.currentTarget.checked)}
+        class="h-4 w-4 accent-[#10B981]"
+      />
+      Auto-Clean Weekly (Temp & Cache)
+    </label>
   </div>
 
   {#if error}
