@@ -38,11 +38,29 @@ fn show_or_recreate_main_window(app: &tauri::AppHandle) {
         .build();
 }
 
+fn write_startup_error_log(msg: &str) {
+    if let Some(local_app) = std::env::var_os("LOCALAPPDATA") {
+        let dir = std::path::PathBuf::from(local_app).join("ClearGuard");
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("startup_error.log"), msg);
+    }
+    eprintln!("{}", msg);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let db_state = db::init_db().expect("Failed to initialize ClearGuard SQLite database");
+    let db_state = match db::init_db() {
+        Ok(state) => state,
+        Err(err) => {
+            write_startup_error_log(&format!(
+                "ClearGuard failed to initialize local database: {}",
+                err
+            ));
+            std::process::exit(1);
+        }
+    };
 
-    tauri::Builder::default()
+    let app_result = tauri::Builder::default()
         .manage(db_state)
         .manage(ScannerState::default())
         .manage(MonitorState::default())
@@ -173,13 +191,21 @@ pub fn run() {
             shield::set_optimizer_tweak,
             shield::set_power_plan,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building ClearGuard")
-        .run(|_app_handle, event| {
-            if let RunEvent::ExitRequested { api, .. } = event {
-                if !ALLOW_EXIT.load(Ordering::SeqCst) {
-                    api.prevent_exit();
+        .build(tauri::generate_context!());
+
+    match app_result {
+        Ok(app) => {
+            app.run(|_app_handle, event| {
+                if let RunEvent::ExitRequested { api, .. } = event {
+                    if !ALLOW_EXIT.load(Ordering::SeqCst) {
+                        api.prevent_exit();
+                    }
                 }
-            }
-        });
+            });
+        }
+        Err(err) => {
+            write_startup_error_log(&format!("ClearGuard failed to start runtime: {}", err));
+            std::process::exit(1);
+        }
+    }
 }

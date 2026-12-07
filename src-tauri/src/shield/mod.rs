@@ -138,7 +138,7 @@ Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | ForEach-Object {
                         .unwrap_or_default(),
                 })
                 .collect();
-            return Ok(list);
+            Ok(list)
         }
         #[cfg(not(target_os = "windows"))]
         Ok(Vec::new())
@@ -183,7 +183,7 @@ pub async fn set_safe_dns(db: State<'_, DbState>, provider: String) -> AppResult
                 "quad9" => "Active DNS set to Quad9 Security (9.9.9.9)",
                 _ => "Active DNS reset to Automatic (DHCP)",
             };
-            return Ok(msg.to_string());
+            Ok(msg.to_string())
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -296,7 +296,7 @@ pub fn restart_as_admin(app: AppHandle) -> AppResult<()> {
             ));
         }
         crate::request_app_exit(&app);
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -461,8 +461,8 @@ pub async fn scan_browser_extensions() -> AppResult<Vec<BrowserExtensionInfo>> {
 pub fn notify_windows_toast(title: &str, body: &str) {
     #[cfg(target_os = "windows")]
     {
-        let t = title.replace('\'', "''").replace('<', "").replace('>', "");
-        let b = body.replace('\'', "''").replace('<', "").replace('>', "");
+        let t = title.replace('\'', "''").replace(['<', '>'], "");
+        let b = body.replace('\'', "''").replace(['<', '>'], "");
         std::thread::spawn(move || {
             let script = format!(
                 "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
@@ -621,7 +621,7 @@ $tailor = (Get-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersi
             let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
             let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
 
-            return Ok(vec![
+            Ok(vec![
                 PrivacyTweak {
                     id: "adv_id".into(),
                     label: "Disable Windows Advertising ID".into(),
@@ -646,7 +646,7 @@ $tailor = (Get-ItemProperty -Path 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersi
                     description: "Stops Windows from sending diagnostic data for personalized tips/ads.".into(),
                     enabled: v["tailor_disabled"].as_bool().unwrap_or(false),
                 },
-            ]);
+            ])
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -698,7 +698,7 @@ pub async fn set_privacy_tweak(id: String, enabled: bool) -> AppResult<()> {
                     "Failed to apply privacy setting".into(),
                 ));
             }
-            return Ok(());
+            Ok(())
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -932,7 +932,7 @@ pub async fn optimize_ram() -> AppResult<RamOptimizeResult> {
             };
 
             let current_pid = std::process::id();
-            for (pid, _proc) in sys.processes() {
+            for pid in sys.processes().keys() {
                 let p_id = pid.as_u32();
                 if p_id <= 4 || p_id == current_pid {
                     continue;
@@ -972,7 +972,7 @@ pub async fn flush_dns() -> AppResult<String> {
             if out.status.success() {
                 return Ok("Windows DNS resolver cache flushed.".to_string());
             }
-            return Err(AppError::Operation("Failed to flush DNS cache".into()));
+            Err(AppError::Operation("Failed to flush DNS cache".into()))
         }
         #[cfg(not(target_os = "windows"))]
         Ok("Only supported on Windows".to_string())
@@ -1004,12 +1004,12 @@ $plan = (powercfg /getactivescheme) -join ' '
             let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
             let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
 
-            return Ok(OptimizerState {
+            Ok(OptimizerState {
                 transparency_disabled: v["transparency_disabled"].as_bool().unwrap_or(false),
                 animations_reduced: v["animations_reduced"].as_bool().unwrap_or(false),
                 delivery_opt_disabled: v["delivery_opt_disabled"].as_bool().unwrap_or(false),
                 power_plan: v["power_plan"].as_str().unwrap_or("balanced").to_string(),
-            });
+            })
         }
         #[cfg(not(target_os = "windows"))]
         Ok(OptimizerState {
@@ -1056,7 +1056,7 @@ pub async fn set_optimizer_tweak(id: String, enabled: bool) -> AppResult<()> {
             if !out.status.success() {
                 return Err(AppError::Operation("Failed to apply optimizer tweak".into()));
             }
-            return Ok(());
+            Ok(())
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -1082,7 +1082,7 @@ pub async fn set_power_plan(plan: String) -> AppResult<()> {
             if !out.status.success() {
                 return Err(AppError::Operation("Failed to switch power plan".into()));
             }
-            return Ok(());
+            Ok(())
         }
         #[cfg(not(target_os = "windows"))]
         {

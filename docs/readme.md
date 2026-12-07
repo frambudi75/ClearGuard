@@ -19,7 +19,7 @@
 
 ## Tech Stack
 * **Desktop Framework:** Tauri v2
-* **Backend / Core Engine:** Rust (`windows-rs`, `rayon`, `sha2`, `yara-x`, `sysinfo`)
+* **Backend / Core Engine:** Rust (`windows-rs`, `rayon`, `sha2`, `aes-gcm`, `notify`, `sysinfo`)
 * **Frontend UI:** Svelte 5 + TypeScript + Tailwind CSS
 * **Local Database:** SQLite
 

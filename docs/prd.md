@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD) — ClearGuard
 
-**Version:** 0.2.0  
+**Version:** 0.3.0  
 **Platform Target:** Windows 10 / Windows 11 (64-bit)  
 **Tech Stack:** Tauri v2 (Rust + Svelte 5 + TypeScript + Tailwind CSS) + SQLite  
 
@@ -44,7 +44,7 @@ Masalah yang diselesaikan: banyak aplikasi antivirus dan cleaner di Windows tera
 ### 4.2 Antimalware Scanner, Real-Time Guard & Quarantine
 * **Quick Scan:** Memindai lokasi rawan (`Temp`, `AppData`, `Downloads`, `Startup`).
 * **Custom / Full Scan:** Memindai folder atau drive pilihan pengguna dengan *multi-threaded* Rust (`rayon`).
-* **Engine Deteksi v1:** Kombinasi *local SHA-256 hash database* + **YARA-X rules**.
+* **Engine Deteksi Aktif:** Kombinasi *local SHA-256 signature database* (`malware_signatures` di SQLite, dapat disinkronkan dari threat feed publik) + *heuristic script inspection* (kombinasi berisiko tinggi pada skrip di luar direktori sistem). *(Catatan: YARA-X masuk roadmap v0.4+).*
 * **Download & Dropper Watcher:** Memantau folder `Downloads` dan `Temp` secara *event-driven* (0% CPU saat idle). File executable/script baru (`.exe`, `.msi`, `.bat`, `.ps1`, `.vbs`, `.scr`) otomatis dipindai; jika berbahaya, langsung dikarantina/diblokir dan dicatat ke **Incident Report**.
 * **CMD / PowerShell Phishing Guard:** Memeriksa argumen baris perintah (*command line*) pada proses berisiko (`cmd.exe`, `powershell.exe`, `mshta.exe`, `certutil.exe`, `wscript.exe`). Jika terdeteksi pola unduh/eksekusi link phishing atau payload tersandi (mis. `irm`/`iex`, `-EncodedCommand`, `curl` ke executable, `certutil -urlcache`), proses langsung dihentikan/diblokir dan dilaporkan.
 * **Browser Data & Cache Shield:** Mendeteksi proses *non-browser* atau *unsigned* yang mencoba mengakses folder sensitif/cache browser (`Chrome`, `Edge`, `Firefox` — seperti `Login Data`, `Cookies`, `Local State`) untuk mencegah pencurian data oleh *infostealer*, serta menyediakan opsi pembersihan cache sensitif berkala.

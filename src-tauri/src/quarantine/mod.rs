@@ -29,7 +29,7 @@ fn load_or_create_vault_key(db: &DbState) -> AppResult<[u8; 32]> {
 
     let mut key = [0u8; 32];
     rand::rngs::OsRng.fill_bytes(&mut key);
-    fs::write(&key_path, &key)?;
+    fs::write(&key_path, key)?;
     Ok(key)
 }
 
@@ -262,4 +262,36 @@ pub fn delete_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
         "Permanently deleted quarantined item",
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aes_gcm_encrypt_decrypt_and_tamper_detection() {
+        let mut key = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut key);
+        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+
+        let mut nonce_bytes = [0u8; 12];
+        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        let nonce = Nonce::from_slice(&nonce_bytes);
+
+        let plaintext = b"sensitive-quarantine-payload";
+        let mut ciphertext = cipher.encrypt(nonce, plaintext.as_ref()).unwrap();
+
+        let decrypted = cipher.decrypt(nonce, ciphertext.as_ref()).unwrap();
+        assert_eq!(decrypted, plaintext);
+
+        // Tampering with ciphertext must fail AEAD authentication
+        ciphertext[0] ^= 0xFF;
+        assert!(cipher.decrypt(nonce, ciphertext.as_ref()).is_err());
+    }
+
+    #[test]
+    fn reject_parent_traversal_in_restore_path() {
+        assert!(validate_safe_restore_path(Path::new("C:\\Temp\\..\\Windows\\evil.exe")).is_err());
+        assert!(validate_safe_restore_path(Path::new("C:\\Users\\Test\\Downloads\\app.exe")).is_ok());
+    }
 }

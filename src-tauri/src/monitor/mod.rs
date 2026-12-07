@@ -454,7 +454,7 @@ pub async fn list_network_connections(
                     }
                 }
             }
-            return Ok(connections);
+            Ok(connections)
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -585,7 +585,7 @@ Get-CimInstance Win32_StartupCommand | ForEach-Object {
                 })
                 .collect();
 
-            return Ok(items);
+            Ok(items)
         }
 
         #[cfg(not(target_os = "windows"))]
@@ -654,7 +654,7 @@ pub async fn toggle_startup_item(name: String, location: String, enabled: bool) 
                     stderr.trim()
                 )));
             }
-            return Ok(());
+            Ok(())
         }
 
         #[cfg(not(target_os = "windows"))]

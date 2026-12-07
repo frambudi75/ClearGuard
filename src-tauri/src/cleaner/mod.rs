@@ -359,7 +359,7 @@ pub async fn find_large_files(
             })
             .collect();
 
-        items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        items.sort_by_key(|item| std::cmp::Reverse(item.size_bytes));
         items.truncate(100);
         Ok(items)
     })
@@ -505,4 +505,18 @@ pub fn spawn_auto_cleaner(app: AppHandle) {
 
         std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_target_blocks_system_git_and_traversal() {
+        assert!(!is_safe_target(Path::new("C:\\Windows\\System32\\cmd.exe")));
+        assert!(!is_safe_target(Path::new("C:\\Program Files\\Git\\bin\\git.exe")));
+        assert!(!is_safe_target(Path::new("C:\\Users\\Test\\repo\\.git\\config")));
+        assert!(!is_safe_target(Path::new("C:\\Users\\Test\\..\\Windows\\Temp\\a.tmp")));
+        assert!(is_safe_target(Path::new("C:\\Users\\Test\\AppData\\Local\\Temp\\a.tmp")));
+    }
 }

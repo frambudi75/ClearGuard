@@ -211,6 +211,7 @@ fn seed_default_settings(conn: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn insert_incident(
     conn: &Connection,
     incident_type: &str,

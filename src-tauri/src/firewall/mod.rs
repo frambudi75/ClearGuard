@@ -282,3 +282,15 @@ pub fn delete_firewall_rule(db: State<'_, DbState>, id: i64) -> AppResult<()> {
     conn.execute("DELETE FROM firewall_rules WHERE id = ?1", params![id])?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_critical_windows_executables_from_firewall_rules() {
+        assert!(validate_not_critical(&Some("C:\\Windows\\System32\\svchost.exe".into())).is_err());
+        assert!(validate_not_critical(&Some("C:\\Windows\\System32\\lsass.exe".into())).is_err());
+        assert!(validate_not_critical(&Some("C:\\Users\\Test\\Downloads\\unknown.exe".into())).is_ok());
+    }
+}
