@@ -4,6 +4,16 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.5.1] — 2026-12-08 (Release Integrity & Quarantine Atomicity Hotfix)
+### Fixed & Hardened
+* **Strict SHA-256 Update Check:** `download_and_install_update` wajib memverifikasi `digest` SHA-256 dari aset rilis GitHub; eksekusi installer ditolak jika hash kosong atau tidak cocok.
+* **Quarantine Atomicity & Key Safety:** `quarantine_file` menyimpan metadata SQLite sebelum menghapus file asli; `load_or_create_vault_key` menolak menimpa key yang hilang/rusak jika masih ada file karantina aktif; `restore_quarantine` memeriksa symlink seluruh parent directory dan menolak menimpa file yang sudah ada.
+* **Recursive Download Watcher:** Pemantauan `Downloads` kini memakai `RecursiveMode::Recursive` dengan jeda *flush* 150ms.
+* **Akurasi Hosts Guard:** `inspect_hosts_file` kini hanya menandai *Suspicious* pada domain sensitif yang dialihkan ke IP non-lokal.
+* **Tag & Version Sync:** Menyelaraskan versi `0.5.1` di `Cargo.toml`, `tauri.conf.json`, `package.json`, UI, dan seluruh dokumentasi.
+
+---
+
 ## [0.5.0] — 2026-12-08 (Real-time Protection & Update Integrity)
 ### Added
 * **YARA-X Rule Engine (`yara-x` v0.14):** Mengintegrasikan engine YARA-X asli ke `scanner/mod.rs` untuk pemindaian skrip dropper & LOLBins (`ClearGuard_PS_Remote_Dropper`, `ClearGuard_Certutil_Downloader`, `ClearGuard_Mshta_Remote_Loader`).

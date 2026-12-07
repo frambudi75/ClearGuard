@@ -404,7 +404,12 @@ pub fn spawn_download_watcher(app: AppHandle) {
         };
 
         for dir in &watch_dirs {
-            let _ = watcher.watch(dir, RecursiveMode::NonRecursive);
+            let mode = if dir.to_string_lossy().to_ascii_lowercase().contains("downloads") {
+                RecursiveMode::Recursive
+            } else {
+                RecursiveMode::NonRecursive
+            };
+            let _ = watcher.watch(dir, mode);
         }
 
         let watched_exts: HashSet<&'static str> =
@@ -437,6 +442,9 @@ pub fn spawn_download_watcher(app: AppHandle) {
                 if !watched_exts.contains(ext.as_str()) {
                     continue;
                 }
+
+                // Allow browser/OS flush to complete before hashing & YARA-X scan
+                std::thread::sleep(std::time::Duration::from_millis(150));
 
                 let sig_map = app
                     .try_state::<DbState>()

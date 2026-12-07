@@ -1,6 +1,6 @@
 [package]
 name = "clearguard"
-version = "0.5.0"
+version = "0.5.1"
 description = "Lightweight Windows security, firewall, process monitor, and safe storage cleaner"
 authors = ["ClearGuard"]
 edition = "2021"

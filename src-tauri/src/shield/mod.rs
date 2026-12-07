@@ -87,9 +87,19 @@ pub async fn inspect_hosts_file() -> AppResult<Vec<HostsEntry>> {
             let Some(ip) = parts.next() else { continue };
             for domain in parts {
                 let is_local = ip == "127.0.0.1" || ip == "::1" || ip == "0.0.0.0";
-                let is_localhost_name =
-                    domain.eq_ignore_ascii_case("localhost") || domain.ends_with(".local");
-                let suspicious = !is_local && !is_localhost_name;
+                let lower_dom = domain.to_ascii_lowercase();
+                let sensitive_targets = [
+                    "microsoft.com",
+                    "windowsupdate.com",
+                    "google.com",
+                    "github.com",
+                    "paypal.com",
+                    "bca.co.id",
+                    "bri.co.id",
+                    "mandiri.co.id",
+                ];
+                let is_sensitive = sensitive_targets.iter().any(|s| lower_dom.contains(s));
+                let suspicious = !is_local && is_sensitive;
                 entries.push(HostsEntry {
                     ip: ip.to_string(),
                     domain: domain.to_string(),
@@ -889,7 +899,16 @@ pub async fn download_and_install_update(
         return Err(AppError::Validation("Untrusted update download URL".into()));
     }
 
-    let expected_hash = expected_sha256.clone();
+    let expected = expected_sha256
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| {
+            AppError::Operation(
+                "Release does not provide a valid SHA-256 digest; refusing unverified update"
+                    .into(),
+            )
+        })?;
+
     let installer_path = tauri::async_runtime::spawn_blocking(move || -> AppResult<String> {
         let temp_dir = std::env::temp_dir();
         let target = temp_dir.join("ClearGuard_Update_Setup.exe");
@@ -909,15 +928,13 @@ pub async fn download_and_install_update(
             return Err(AppError::Operation("Failed to download update installer".into()));
         }
 
-        if let Some(expected) = expected_hash {
-            let actual = crate::quarantine::compute_sha256(&target)?;
-            if !actual.eq_ignore_ascii_case(expected.trim()) {
-                let _ = fs::remove_file(&target);
-                return Err(AppError::Operation(format!(
-                    "Update integrity check failed (SHA-256 mismatch: expected {}, got {})",
-                    expected, actual
-                )));
-            }
+        let actual = crate::quarantine::compute_sha256(&target)?;
+        if actual != expected {
+            let _ = fs::remove_file(&target);
+            return Err(AppError::Operation(format!(
+                "Update integrity check failed (SHA-256 mismatch: expected {}, got {})",
+                expected, actual
+            )));
         }
         Ok(target_str)
     })
