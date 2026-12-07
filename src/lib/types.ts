@@ -203,6 +203,7 @@ export interface UpdateCheckResult {
   update_available: boolean;
   release_notes: string | null;
   download_url: string | null;
+  expected_sha256: string | null;
   status_message: string;
 }
 

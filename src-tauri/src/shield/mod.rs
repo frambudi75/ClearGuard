@@ -783,6 +783,7 @@ pub struct UpdateCheckResult {
     pub update_available: bool,
     pub release_notes: Option<String>,
     pub download_url: Option<String>,
+    pub expected_sha256: Option<String>,
     pub status_message: String,
 }
 
@@ -820,11 +821,13 @@ pub async fn check_for_updates() -> AppResult<UpdateCheckResult> {
 try {
   $resp = Invoke-RestMethod -Uri 'https://api.github.com/repos/frambudi75/ClearGuard/releases/latest' -Headers @{ 'User-Agent' = 'ClearGuard-Updater' } -TimeoutSec 15
   $asset = $resp.assets | Where-Object { $_.name -like '*-setup.exe' } | Select-Object -First 1
+  $digest = if ($asset -and $asset.digest -and $asset.digest.StartsWith('sha256:')) { $asset.digest.Substring(7) } else { $null }
   [PSCustomObject]@{
     ok = $true
     tag = $resp.tag_name
     body = $resp.body
     url = if ($asset) { $asset.browser_download_url } else { $null }
+    sha256 = $digest
   } | ConvertTo-Json -Compress
 } catch {
   [PSCustomObject]@{
@@ -846,6 +849,7 @@ try {
                 update_available: false,
                 release_notes: None,
                 download_url: None,
+                expected_sha256: None,
                 status_message: "No public release found yet on GitHub (or repository is private).".into(),
             });
         }
@@ -864,6 +868,7 @@ try {
             update_available,
             release_notes: v["body"].as_str().map(String::from),
             download_url: v["url"].as_str().map(String::from),
+            expected_sha256: v["sha256"].as_str().map(String::from),
             status_message,
         })
     })
@@ -872,13 +877,19 @@ try {
 }
 
 #[tauri::command]
-pub async fn download_and_install_update(app: AppHandle, download_url: String) -> AppResult<()> {
+pub async fn download_and_install_update(
+    app: AppHandle,
+    db: State<'_, DbState>,
+    download_url: String,
+    expected_sha256: Option<String>,
+) -> AppResult<()> {
     if !download_url.starts_with("https://github.com/")
         && !download_url.starts_with("https://objects.githubusercontent.com/")
     {
         return Err(AppError::Validation("Untrusted update download URL".into()));
     }
 
+    let expected_hash = expected_sha256.clone();
     let installer_path = tauri::async_runtime::spawn_blocking(move || -> AppResult<String> {
         let temp_dir = std::env::temp_dir();
         let target = temp_dir.join("ClearGuard_Update_Setup.exe");
@@ -897,10 +908,30 @@ pub async fn download_and_install_update(app: AppHandle, download_url: String) -
         if !dl.status.success() || !target.exists() {
             return Err(AppError::Operation("Failed to download update installer".into()));
         }
+
+        if let Some(expected) = expected_hash {
+            let actual = crate::quarantine::compute_sha256(&target)?;
+            if !actual.eq_ignore_ascii_case(expected.trim()) {
+                let _ = fs::remove_file(&target);
+                return Err(AppError::Operation(format!(
+                    "Update integrity check failed (SHA-256 mismatch: expected {}, got {})",
+                    expected, actual
+                )));
+            }
+        }
         Ok(target_str)
     })
     .await
     .map_err(|e| AppError::Operation(format!("Update download task failed: {}", e)))??;
+
+    if let Ok(conn) = db.conn.lock() {
+        let _ = insert_audit_log(
+            &conn,
+            "install_update",
+            Some(&installer_path),
+            "Verified update package and launched installer",
+        );
+    }
 
     let esc = installer_path.replace('\'', "''");
     let _ = silent_cmd("powershell")

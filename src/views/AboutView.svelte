@@ -27,7 +27,7 @@
     installingUpdate = true;
     updateError = null;
     try {
-      await ipc.downloadAndInstallUpdate(updateResult.download_url);
+      await ipc.downloadAndInstallUpdate(updateResult.download_url, updateResult.expected_sha256);
     } catch (e) {
       updateError = String(e);
       installingUpdate = false;
@@ -81,7 +81,7 @@
         <div class="flex items-center gap-2.5">
           <h1 class="text-xl font-semibold text-[#F8FAFC]">ClearGuard</h1>
           <span class="mono rounded border border-[#10B981]/30 bg-[#10B981]/10 px-2 py-0.5 text-xs text-[#10B981]">
-            v0.4.0
+            v0.5.0
           </span>
         </div>
         <p class="mt-1 text-sm text-[#94A3B8]">

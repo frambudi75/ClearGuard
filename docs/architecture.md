@@ -31,7 +31,7 @@ WebView2 membutuhkan ~60–120 MB RAM saat aktif merender UI. Untuk memenuhi tar
 
 | Modul | Tanggung Jawab | Teknologi / Windows API |
 | :--- | :--- | :--- |
-| **`scanner`** | Scan file paralel, hitung SHA-256, pencocokan database `malware_signatures`, heuristik skrip, & *Download/Ransomware Watcher* | `walkdir`, `rayon`, `sha2`, `notify` (`ReadDirectoryChangesW`) |
+| **`scanner`** | Scan file paralel, hitung SHA-256, evaluasi **YARA-X** rules (`yara-x`), pencocokan `malware_signatures`, & *Download/Ransomware Watcher* | `walkdir`, `rayon`, `sha2`, `yara-x`, `notify` (`ReadDirectoryChangesW`) |
 | **`quarantine`** | Isolasi file mencurigakan dengan **AES-256-GCM** (random 96-bit nonce + `vault.key`), verifikasi SHA-256 saat restore, & blokir symlink | `std::fs`, `aes-gcm`, `rand`, SQLite |
 | **`monitor`** | Daftar proses, command-line inspection (*Alert-First* CMD guard), koneksi TCP per PID, Digital Signature, Startup items (`HKCU`/`HKLM` UAC) | `sysinfo`, `WinVerifyTrust`, Registry, `silent_cmd` (`CREATE_NO_WINDOW`) |
 | **`firewall`** | Membaca & membuat aturan blokir outbound/inbound per exe/IP/port | Windows Firewall COM (`INetFwPolicy2`) |

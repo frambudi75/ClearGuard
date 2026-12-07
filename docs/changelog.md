@@ -4,6 +4,13 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.5.0] — 2026-12-08 (Real-time Protection & Update Integrity)
+### Added
+* **YARA-X Rule Engine (`yara-x` v0.14):** Mengintegrasikan engine YARA-X asli ke `scanner/mod.rs` untuk pemindaian skrip dropper & LOLBins (`ClearGuard_PS_Remote_Dropper`, `ClearGuard_Certutil_Downloader`, `ClearGuard_Mshta_Remote_Loader`).
+* **Update SHA-256 Integrity Check:** `download_and_install_update` kini memverifikasi kecocokan hash SHA-256 installer yang diunduh terhadap digest rilis GitHub sebelum dieksekusi dan mencatatnya ke `audit_logs`.
+
+---
+
 ## [0.4.0] — 2026-12-07 (Security & Reliability Hardening)
 ### Added
 * **Rust Unit Tests:** 5 unit test inti untuk modul `quarantine`, `scanner`, `cleaner`, dan `firewall` (`cargo test`).

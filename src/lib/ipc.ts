@@ -116,8 +116,11 @@ export const ipc = {
   setPrivacyTweak: (id: string, enabled: boolean) => invoke<void>('set_privacy_tweak', { id, enabled }),
   exportActivityReport: (format: 'csv' | 'json') => invoke<string>('export_activity_report', { format }),
   checkForUpdates: () => invoke<UpdateCheckResult>('check_for_updates'),
-  downloadAndInstallUpdate: (downloadUrl: string) =>
-    invoke<void>('download_and_install_update', { downloadUrl }),
+  downloadAndInstallUpdate: (downloadUrl: string, expectedSha256?: string | null) =>
+    invoke<void>('download_and_install_update', {
+      downloadUrl,
+      expectedSha256: expectedSha256 ?? null,
+    }),
   optimizeRam: () => invoke<RamOptimizeResult>('optimize_ram'),
   flushDns: () => invoke<string>('flush_dns'),
   getOptimizerState: () => invoke<OptimizerState>('get_optimizer_state'),
