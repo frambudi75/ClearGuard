@@ -8,9 +8,25 @@ use chrono::Utc;
 use rand::RngCore;
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use tauri::State;
+
+fn is_reparse_or_symlink(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            return true;
+        }
+    }
+    false
+}
 
 fn vault_dir(db: &DbState) -> PathBuf {
     db.data_dir.join("quarantine")
@@ -65,11 +81,21 @@ fn validate_safe_restore_path(path: &Path) -> AppResult<()> {
         if ancestor.as_os_str().is_empty() {
             continue;
         }
-        if let Ok(meta) = fs::symlink_metadata(ancestor) {
-            if meta.file_type().is_symlink() {
-                return Err(AppError::Protected(
-                    "Refusing to restore through or onto a symbolic link".into(),
-                ));
+        match fs::symlink_metadata(ancestor) {
+            Ok(meta) => {
+                if is_reparse_or_symlink(&meta) {
+                    return Err(AppError::Protected(
+                        "Refusing to restore through or onto a symbolic link or reparse point"
+                            .into(),
+                    ));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                return Err(AppError::Operation(format!(
+                    "Filesystem safety check failed on restore path: {}",
+                    e
+                )));
             }
         }
     }
@@ -218,17 +244,14 @@ pub fn restore_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
 
     let restore_path = PathBuf::from(&original_path);
     validate_safe_restore_path(&restore_path)?;
-    if restore_path.exists() {
-        return Err(AppError::Validation(
-            "A file already exists at the original restore location".into(),
-        ));
-    }
 
     let vault_file = vault_dir(&db).join(&vault_filename);
     let vault_meta = fs::symlink_metadata(&vault_file)
         .map_err(|_| AppError::Operation("Quarantine file missing from vault".into()))?;
-    if vault_meta.file_type().is_symlink() {
-        return Err(AppError::Protected("Vault file is a symbolic link".into()));
+    if is_reparse_or_symlink(&vault_meta) {
+        return Err(AppError::Protected(
+            "Vault file is a symbolic link or reparse point".into(),
+        ));
     }
 
     let blob = fs::read(&vault_file)?;
@@ -258,7 +281,23 @@ pub fn restore_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
     if let Some(parent) = restore_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&restore_path, &plaintext)?;
+    // Atomic no-clobber file creation (fails if file or symlink was raced into place)
+    let mut restored_file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&restore_path)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                AppError::Validation(
+                    "A file already exists at the original restore location".into(),
+                )
+            } else {
+                AppError::Io(e)
+            }
+        })?;
+    restored_file.write_all(&plaintext)?;
+    restored_file.sync_all()?;
+    drop(restored_file);
     fs::remove_file(&vault_file)?;
 
     let now = Utc::now().to_rfc3339();
@@ -332,5 +371,23 @@ mod tests {
     fn reject_parent_traversal_in_restore_path() {
         assert!(validate_safe_restore_path(Path::new("C:\\Temp\\..\\Windows\\evil.exe")).is_err());
         assert!(validate_safe_restore_path(Path::new("C:\\Users\\Test\\Downloads\\app.exe")).is_ok());
+    }
+
+    #[test]
+    fn atomic_no_clobber_refuses_overwrite() {
+        let dir = std::env::temp_dir().join("clearguard_noclobber_test");
+        let _ = fs::create_dir_all(&dir);
+        let target = dir.join("existing.txt");
+        fs::write(&target, b"keep-me").unwrap();
+
+        let res = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target);
+        assert!(res.is_err());
+        assert_eq!(res.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&target).unwrap(), b"keep-me");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

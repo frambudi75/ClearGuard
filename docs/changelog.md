@@ -4,6 +4,15 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.5.2] — 2026-12-08 (Atomic Restore, Watcher Stability & Hosts Accuracy)
+### Fixed & Hardened
+* **Atomic No-Clobber Restore & Reparse Point Check (`quarantine/mod.rs`):** Menggunakan `OpenOptions::create_new(true)` + `sync_all()` saat restore, memeriksa `FILE_ATTRIBUTE_REPARSE_POINT` (`0x0400`) pada Windows, dan menghentikan operasi bila `symlink_metadata` gagal selain `NotFound`.
+* **File Stability Detection (`scanner/mod.rs`):** Download Watcher menunggu ukuran dan `modified` timestamp file stabil dalam 2 pengecekan berturut-turut serta memastikan file dapat dibuka sebelum dipindai.
+* **Domain Boundary & IP Classification (`shield/mod.rs`):** `inspect_hosts_file` kini memakai pencocokan subdomain yang tepat (`domain == target || domain.ends_with(".target")`) dan memisahkan IP loopback, private (`10.x`, `172.16-31.x`, `192.168.x`), link-local, dan public IP.
+* **Unit Tests:** Menambahkan test no-clobber restore serta test akurasi Hosts Guard (`7` unit test Rust lolos).
+
+---
+
 ## [0.5.1] — 2026-12-08 (Release Integrity & Quarantine Atomicity Hotfix)
 ### Fixed & Hardened
 * **Strict SHA-256 Update Check:** `download_and_install_update` wajib memverifikasi `digest` SHA-256 dari aset rilis GitHub; eksekusi installer ditolak jika hash kosong atau tidak cocok.

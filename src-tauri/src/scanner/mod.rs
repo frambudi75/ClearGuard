@@ -443,8 +443,10 @@ pub fn spawn_download_watcher(app: AppHandle) {
                     continue;
                 }
 
-                // Allow browser/OS flush to complete before hashing & YARA-X scan
-                std::thread::sleep(std::time::Duration::from_millis(150));
+                // Wait until file size & modified timestamp stabilize and file is unlocked
+                if !wait_until_file_stable(&path) {
+                    continue;
+                }
 
                 let sig_map = app
                     .try_state::<DbState>()
@@ -480,6 +482,26 @@ pub fn spawn_download_watcher(app: AppHandle) {
             }
         }
     });
+}
+
+/// Waits up to ~2s for a newly written/renamed download to finish flushing and unlock.
+fn wait_until_file_stable(path: &Path) -> bool {
+    let mut prev: Option<(u64, std::time::SystemTime)> = None;
+    for _ in 0..10 {
+        if let Ok(meta) = fs::metadata(path) {
+            if meta.is_file() {
+                if let Ok(mtime) = meta.modified() {
+                    let cur = (meta.len(), mtime);
+                    if prev == Some(cur) && fs::File::open(path).is_ok() {
+                        return true;
+                    }
+                    prev = Some(cur);
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(180));
+    }
+    false
 }
 
 #[tauri::command]

@@ -67,6 +67,42 @@ pub struct PrivacyTweak {
     pub enabled: bool,
 }
 
+fn is_suspicious_hosts_mapping(ip_str: &str, domain: &str) -> bool {
+    let Ok(ip) = ip_str.parse::<std::net::IpAddr>() else {
+        return false;
+    };
+
+    let is_non_public = match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    };
+    if is_non_public {
+        return false;
+    }
+
+    let lower_dom = domain.to_ascii_lowercase();
+    let sensitive_targets = [
+        "microsoft.com",
+        "windowsupdate.com",
+        "google.com",
+        "github.com",
+        "paypal.com",
+        "bca.co.id",
+        "bri.co.id",
+        "mandiri.co.id",
+    ];
+    sensitive_targets
+        .iter()
+        .any(|s| lower_dom == *s || lower_dom.ends_with(&format!(".{}", s)))
+}
+
 #[tauri::command]
 pub async fn inspect_hosts_file() -> AppResult<Vec<HostsEntry>> {
     tauri::async_runtime::spawn_blocking(|| {
@@ -86,20 +122,7 @@ pub async fn inspect_hosts_file() -> AppResult<Vec<HostsEntry>> {
             let mut parts = line.split_whitespace();
             let Some(ip) = parts.next() else { continue };
             for domain in parts {
-                let is_local = ip == "127.0.0.1" || ip == "::1" || ip == "0.0.0.0";
-                let lower_dom = domain.to_ascii_lowercase();
-                let sensitive_targets = [
-                    "microsoft.com",
-                    "windowsupdate.com",
-                    "google.com",
-                    "github.com",
-                    "paypal.com",
-                    "bca.co.id",
-                    "bri.co.id",
-                    "mandiri.co.id",
-                ];
-                let is_sensitive = sensitive_targets.iter().any(|s| lower_dom.contains(s));
-                let suspicious = !is_local && is_sensitive;
+                let suspicious = is_suspicious_hosts_mapping(ip, domain);
                 entries.push(HostsEntry {
                     ip: ip.to_string(),
                     domain: domain.to_string(),
@@ -784,6 +807,23 @@ pub fn export_activity_report(db: State<'_, DbState>, format: String) -> AppResu
     }
 
     Ok(out_path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_matching_uses_exact_boundary_and_ip_classification() {
+        // Fake lookalike domain should not falsely match github.com boundary
+        assert!(!is_suspicious_hosts_mapping("203.0.113.10", "fakegithub.com"));
+        // Private LAN IP mapping is not flagged as public hijack
+        assert!(!is_suspicious_hosts_mapping("192.168.1.50", "github.com"));
+        assert!(!is_suspicious_hosts_mapping("127.0.0.1", "google.com"));
+        // Sensitive domain redirected to a public IP must be flagged
+        assert!(is_suspicious_hosts_mapping("203.0.113.10", "github.com"));
+        assert!(is_suspicious_hosts_mapping("203.0.113.10", "login.microsoft.com"));
+    }
 }
 
 #[derive(Debug, Serialize, Clone)]
