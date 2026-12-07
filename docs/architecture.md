@@ -32,8 +32,8 @@ WebView2 membutuhkan ~60–120 MB RAM saat aktif merender UI. Untuk memenuhi tar
 | Modul | Tanggung Jawab | Teknologi / Windows API |
 | :--- | :--- | :--- |
 | **`scanner`** | Scan file paralel, hitung SHA-256, evaluasi YARA-X rules, & *Download Watcher* (`Downloads`/`Temp`) | `walkdir`, `rayon`, `sha2`, `yara-x`, `notify` (`ReadDirectoryChangesW`) |
-| **`quarantine`** | Isolasi file mencurigakan (XOR/AES-GCM + rename ekstensi `.cgq`) & restore | `std::fs`, `aes-gcm`, SQLite |
-| **`monitor`** | Daftar proses, command-line inspection (`cmd`/`powershell` phishing guard), koneksi TCP/UDP per PID, Digital Signature, Startup items, & *Browser Data Shield* | `sysinfo`, `GetExtendedTcpTable`, `WinVerifyTrust`, `NtQueryInformationProcess`, Registry |
+| **`quarantine`** | Isolasi file mencurigakan dengan **AES-256-GCM** (random 96-bit nonce + `vault.key`), verifikasi SHA-256 saat restore, & blokir symlink | `std::fs`, `aes-gcm`, `rand`, SQLite |
+| **`monitor`** | Daftar proses, command-line inspection (*Alert-First* CMD guard), koneksi TCP per PID, Digital Signature, Startup items (`HKCU`/`HKLM` UAC) | `sysinfo`, `WinVerifyTrust`, Registry, `silent_cmd` (`CREATE_NO_WINDOW`) |
 | **`firewall`** | Membaca & membuat aturan blokir outbound/inbound per exe/IP/port | Windows Firewall COM (`INetFwPolicy2`) |
 | **`cleaner`** | Scan kategori sampah aman (*Dry-Run*) & eksekusi hapus selektif | `std::fs`, `KnownFolders` API |
 | **`db`** | Migrasi skema, query histori, whitelist, dan settings | `rusqlite` (bundled SQLite) |

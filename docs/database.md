@@ -118,6 +118,19 @@ CREATE TABLE IF NOT EXISTS malware_signatures (
 );
 ```
 
+### `audit_logs`
+Mencatat jejak audit untuk setiap aksi sensitif (karantina/restore AES-256-GCM, firewall, perubahan DNS, terminasi proses, dan pembersihan file).
+```sql
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    action          TEXT NOT NULL,
+    target          TEXT,
+    details         TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+```
+
 ---
 
 ## 2. Pengaturan Default (`app_settings`)

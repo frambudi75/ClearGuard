@@ -45,17 +45,18 @@ Terinspirasi oleh kejelasan visual *Linear*, *Mullvad VPN*, dan *Windows 11 Sett
 
 ---
 
-## 4. Struktur Navigasi (`v0.2.0`)
+## 4. Struktur Navigasi (`v0.3.0`)
 Sidebar kiri berukuran tetap (`220px`) dengan komponen halaman tetap ter-mount (*state-preserving* saat pindah menu):
-1. **Overview** — Status sistem aktual, metrik CPU/RAM/Disk real-time (polling 2 detik), toggle real-time guards + auto-start, dan Security Incident Report.
-2. **Malware Scan** — *Quick/Custom/Full Scan*, tombol **Update Signatures**, daftar ancaman (*Ignore* / *Quarantine*), dan tab **Quarantine Vault**.
-3. **Process & Network** — Tabel proses background (*Signed`/`Unsigned*), koneksi TCP + *Block IP*, dan **Startup Items** (dengan tombol *Disable/Enable*).
+1. **Overview** — Status sistem aktual, metrik CPU/RAM/Disk real-time (polling 2 detik), toggle real-time guards + auto-start, dan Security Incident Report (dengan tombol *Kill PID* untuk alert).
+2. **Malware Scan** — *Quick/Custom/Full Scan*, tombol **Update Signatures**, daftar ancaman (*Ignore* / *Quarantine*), dan tab **Quarantine Vault** (AES-256-GCM).
+3. **Process & Network** — Tabel proses background (*Signed`/`Unsigned*), koneksi TCP + *Block IP*, dan **Startup Items** (dengan tombol *Disable/Enable* + UAC *on-demand* untuk `HKLM`).
 4. **Firewall** — Daftar aturan blokir/izin Windows Defender Firewall.
-5. **Storage Cleaner** — *Dry-Run* kategori sampah + *Large File Finder* dengan tombol **Delete** langsung.
+5. **Storage Cleaner** — *Dry-Run* kategori Disk Cleanup + toggle **Auto-Clean Weekly** + *Large File Finder* dengan tombol **Delete** langsung.
 6. **Browser Shield** — Audit izin sensitif ekstensi Chrome/Edge dan pembersihan cache browser.
 7. **USB & Privacy** — Scan drive eksternal/flashdisk dan toggle privasi Windows (`HKCU`).
-8. **Activity History** — Riwayat scan/pembersihan lengkap dengan ekspor **CSV / JSON**.
-9. **DNS & Settings** — DNS anti-phishing, inspeksi file `hosts`, Whitelist Manager, dan **Restart as Admin**.
-10. **About** — Info versi `v0.2.0`, daftar fitur inti, dan informasi developer.
+8. **Optimizer** — *Trim Idle RAM*, *Top Heavy Apps*, *Flush DNS*, *Power Plan Switcher*, dan toggle animasi/transparansi.
+9. **Activity History** — Riwayat scan/pembersihan lengkap dengan ekspor **CSV / JSON**.
+10. **DNS & Settings** — Tampilan **Active DNS**, DNS anti-phishing, inspeksi file `hosts`, Whitelist Manager, dan **Restart as Admin**.
+11. **About** — Info versi `v0.3.0`, fitur inti, **Check for Updates** (GitHub Releases), dan informasi developer.
 
 Footer sidebar menampilkan versi aplikasi dan indikator status **Service / Admin Privilege**.

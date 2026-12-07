@@ -90,3 +90,18 @@ ClearGuard tidak menggunakan REST server eksternal untuk UI; seluruh komunikasi 
 | `export_activity_report` | `{ format: "csv" \| "json" }` | `string` | Ekspor riwayat `scan_history` ke folder `Downloads`. |
 | `get_autostart` / `set_autostart` | `{ enabled }` | `bool` / `void` | Atur auto-start `--minimized` saat Windows menyala. |
 | `restart_as_admin` | `-` | `void` | Elevasi ulang aplikasi sebagai Administrator (UAC). |
+
+---
+
+## 8. Auto-Update, Optimizer, Active DNS & Auto-Clean (v0.3.0)
+
+| Command | Input | Output | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `check_for_updates` | `-` | `UpdateCheckResult` | Cek rilis terbaru dari GitHub Releases API (`frambudi75/ClearGuard`). |
+| `download_and_install_update` | `{ download_url }` | `void` | Unduh installer NSIS dari GitHub Releases ke `%TEMP%`, jalankan, dan keluar. |
+| `optimize_ram` | `-` | `RamOptimizeResult` | Trim working set proses background via Win32 `EmptyWorkingSet`. |
+| `flush_dns` | `-` | `string` | Bersihkan DNS resolver cache (`ipconfig /flushdns`, silent). |
+| `get_optimizer_state` / `set_optimizer_tweak` | `{ id, enabled }` | `OptimizerState` / `void` | Baca & atur transparansi, animasi jendela, dan Delivery Optimization P2P. |
+| `set_power_plan` | `{ plan: "balanced" \| "high" }` | `void` | Ubah skema daya aktif Windows via `powercfg`. |
+| `get_active_dns` | `-` | `ActiveDnsInfo[]` | Tampilkan DNS aktif saat ini per adapter jaringan. |
+| `get_auto_clean` / `set_auto_clean` | `{ enabled }` | `bool` / `void` | Atur jadwal pembersihan temp & cache otomatis setiap 7 hari. |
