@@ -239,7 +239,7 @@ pub fn restart_as_admin(app: AppHandle) -> AppResult<()> {
                 "UAC elevation cancelled or failed".into(),
             ));
         }
-        app.exit(0);
+        crate::request_app_exit(&app);
         return Ok(());
     }
 
@@ -855,7 +855,7 @@ pub async fn download_and_install_update(app: AppHandle, download_url: String) -
         ])
         .spawn();
 
-    app.exit(0);
+    crate::request_app_exit(&app);
     Ok(())
 }
 

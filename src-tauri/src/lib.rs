@@ -9,11 +9,19 @@ mod shield;
 
 use monitor::MonitorState;
 use scanner::ScannerState;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+
+pub static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
+
+pub fn request_app_exit(app: &tauri::AppHandle) {
+    ALLOW_EXIT.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
 
 fn show_or_recreate_main_window(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -64,7 +72,7 @@ pub fn run() {
                             }
                         });
                     }
-                    "quit" => app.exit(0),
+                    "quit" => request_app_exit(app),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -164,6 +172,13 @@ pub fn run() {
             shield::set_optimizer_tweak,
             shield::set_power_plan,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ClearGuard");
+        .build(tauri::generate_context!())
+        .expect("error while building ClearGuard")
+        .run(|_app_handle, event| {
+            if let RunEvent::ExitRequested { api, .. } = event {
+                if !ALLOW_EXIT.load(Ordering::SeqCst) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }
