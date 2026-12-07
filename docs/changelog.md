@@ -4,6 +4,12 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.5.3] — 2026-12-08 (Clean Tag & Release Sync)
+### Fixed
+* Membuat tag rilis baru `v0.5.3` yang sinkron penuh dengan seluruh perbaikan *atomic restore* (`create_new(true)` + `sync_all()`), *file stability* Download Watcher, dan akurasi Hosts Guard dari `v0.5.2`.
+
+---
+
 ## [0.5.2] — 2026-12-08 (Atomic Restore, Watcher Stability & Hosts Accuracy)
 ### Fixed & Hardened
 * **Atomic No-Clobber Restore & Reparse Point Check (`quarantine/mod.rs`):** Menggunakan `OpenOptions::create_new(true)` + `sync_all()` saat restore, memeriksa `FILE_ATTRIBUTE_REPARSE_POINT` (`0x0400`) pada Windows, dan menghentikan operasi bila `symlink_metadata` gagal selain `NotFound`.
