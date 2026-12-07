@@ -1,10 +1,10 @@
-use crate::db::{get_setting_bool, set_setting, DbState};
+use crate::db::{get_setting_bool, insert_audit_log, set_setting, DbState};
 use crate::error::{silent_cmd, AppError, AppResult};
 use chrono::{DateTime, Utc};
 use rusqlite::params;
 use serde::Serialize;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 use walkdir::WalkDir;
 
@@ -44,6 +44,17 @@ const FORBIDDEN_PREFIXES: &[&str] = &[
 ];
 
 fn is_safe_target(path: &Path) -> bool {
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return false;
+    }
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return false;
+        }
+    }
     let lower = path.to_string_lossy().to_ascii_lowercase();
     if lower.contains("\\.git\\") || lower.ends_with("\\.git") {
         return false;
@@ -303,6 +314,12 @@ pub async fn execute_clean(
              VALUES ('cleaner', ?1, ?2, ?3, 'completed', ?4, ?4)",
             params![files_deleted as i64, bytes_reclaimed as i64, duration_ms, now],
         );
+        let _ = insert_audit_log(
+            &conn,
+            "execute_clean",
+            None,
+            &format!("Deleted {} files, reclaimed {} bytes", files_deleted, bytes_reclaimed),
+        );
     }
 
     Ok(CleanResult {
@@ -353,8 +370,15 @@ pub async fn find_large_files(
 #[tauri::command]
 pub fn delete_large_file(db: State<'_, DbState>, file_path: String) -> AppResult<u64> {
     let path = PathBuf::from(&file_path);
-    if !path.exists() || !path.is_file() {
-        return Err(AppError::Validation("Target file does not exist".into()));
+    let meta = fs::symlink_metadata(&path)
+        .map_err(|_| AppError::Validation("Target file does not exist".into()))?;
+    if meta.file_type().is_symlink() {
+        return Err(AppError::Protected(
+            "Refusing to delete a symbolic link".into(),
+        ));
+    }
+    if !meta.is_file() {
+        return Err(AppError::Validation("Target is not a regular file".into()));
     }
 
     let whitelist = load_whitelisted_folders(&db);
@@ -364,8 +388,16 @@ pub fn delete_large_file(db: State<'_, DbState>, file_path: String) -> AppResult
         ));
     }
 
-    let size = fs::metadata(&path)?.len();
+    let size = meta.len();
     fs::remove_file(&path)?;
+    if let Ok(conn) = db.conn.lock() {
+        let _ = insert_audit_log(
+            &conn,
+            "delete_large_file",
+            Some(&file_path),
+            &format!("Deleted {} bytes", size),
+        );
+    }
     Ok(size)
 }
 

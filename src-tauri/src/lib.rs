@@ -153,6 +153,7 @@ pub fn run() {
             cleaner::get_auto_clean,
             cleaner::set_auto_clean,
             shield::inspect_hosts_file,
+            shield::get_active_dns,
             shield::set_safe_dns,
             shield::get_whitelists,
             shield::add_cleaner_whitelist,

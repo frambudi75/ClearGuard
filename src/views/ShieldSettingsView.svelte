@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { Globe, ShieldCheck, Trash2, Plus, KeyRound } from 'lucide-svelte';
   import { ipc, isTauriRuntime } from '../lib/ipc';
-  import type { HostsEntry, WhitelistBundle } from '../lib/types';
+  import type { ActiveDnsInfo, HostsEntry, WhitelistBundle } from '../lib/types';
 
   interface Props {
     isAdmin: boolean;
@@ -11,6 +11,7 @@
   let { isAdmin }: Props = $props();
 
   let hostsEntries = $state<HostsEntry[]>([]);
+  let activeDns = $state<ActiveDnsInfo[]>([]);
   let whitelists = $state<WhitelistBundle>({ processes: [], cleaner_folders: [] });
   let newFolder = $state('');
   let message = $state<string | null>(null);
@@ -19,8 +20,13 @@
   async function loadAll() {
     if (!isTauriRuntime()) return;
     try {
-      const [h, w] = await Promise.all([ipc.inspectHostsFile(), ipc.getWhitelists()]);
+      const [h, d, w] = await Promise.all([
+        ipc.inspectHostsFile(),
+        ipc.getActiveDns(),
+        ipc.getWhitelists(),
+      ]);
       hostsEntries = h;
+      activeDns = d;
       whitelists = w;
     } catch (e) {
       error = String(e);
@@ -33,6 +39,7 @@
     message = null;
     try {
       message = await ipc.setSafeDns(provider);
+      activeDns = await ipc.getActiveDns();
     } catch (e) {
       error = String(e);
     }
@@ -119,6 +126,22 @@
           Reset DHCP
         </button>
       </div>
+    </div>
+
+    <div class="rounded-md border border-[#1F2937] bg-[#0B0F19] p-3 space-y-2">
+      <div class="text-xs font-medium text-[#94A3B8]">Current Active DNS</div>
+      {#if activeDns.length === 0}
+        <div class="text-xs text-[#64748B]">No active network adapters detected.</div>
+      {:else}
+        <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
+          {#each activeDns as d}
+            <div class="flex items-center justify-between rounded border border-[#1F2937] px-2.5 py-1.5 text-xs">
+              <span class="text-[#F8FAFC]">{d.adapter}</span>
+              <span class="mono text-[#10B981]">{d.servers.length > 0 ? d.servers.join(', ') : 'DHCP / Auto'}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
 
     <div class="rounded-md border border-[#1F2937] bg-[#0B0F19] p-3">

@@ -1,4 +1,4 @@
-use crate::db::{get_setting_bool, insert_incident, set_setting, DbState, SecurityIncident};
+use crate::db::{get_setting_bool, insert_audit_log, insert_incident, set_setting, DbState, SecurityIncident};
 use crate::error::{silent_cmd, AppError, AppResult};
 use chrono::Utc;
 use rusqlite::params;
@@ -468,7 +468,7 @@ pub async fn list_network_connections(
 }
 
 #[tauri::command]
-pub fn kill_process(monitor: State<'_, MonitorState>, pid: u32) -> AppResult<()> {
+pub fn kill_process(db: State<'_, DbState>, monitor: State<'_, MonitorState>, pid: u32) -> AppResult<()> {
     let mut sys = monitor
         .sys
         .lock()
@@ -480,7 +480,8 @@ pub fn kill_process(monitor: State<'_, MonitorState>, pid: u32) -> AppResult<()>
         .process(target_pid)
         .ok_or_else(|| AppError::Validation(format!("Process PID {} not found", pid)))?;
 
-    let lower_name = proc_.name().to_string_lossy().to_ascii_lowercase();
+    let proc_name = proc_.name().to_string_lossy().to_string();
+    let lower_name = proc_name.to_ascii_lowercase();
     if CRITICAL_PROCESSES.contains(&lower_name.as_str()) {
         return Err(AppError::Protected(format!(
             "Cannot terminate critical Windows process: {}",
@@ -489,6 +490,14 @@ pub fn kill_process(monitor: State<'_, MonitorState>, pid: u32) -> AppResult<()>
     }
 
     if proc_.kill() {
+        if let Ok(conn) = db.conn.lock() {
+            let _ = insert_audit_log(
+                &conn,
+                "kill_process",
+                Some(&proc_name),
+                &format!("Terminated PID {}", pid),
+            );
+        }
         Ok(())
     } else {
         Err(AppError::Operation(
@@ -841,14 +850,22 @@ pub fn spawn_process_guard(app: AppHandle) {
                     .join(" ");
 
                 if let Some(reason) = detect_suspicious_cmdline(&name, &cmd_line) {
-                    let killed = proc_.kill();
-                    let action_taken = if killed { "killed" } else { "alerted" };
+                    let auto_kill = app
+                        .try_state::<DbState>()
+                        .and_then(|db| db.conn.lock().ok().map(|c| get_setting_bool(&c, "cmd_auto_kill", false)))
+                        .unwrap_or(false);
+
+                    let action_taken = if auto_kill && proc_.kill() {
+                        "killed"
+                    } else {
+                        "alerted"
+                    };
                     if let Some(db_state) = app.try_state::<DbState>() {
                         if let Ok(conn) = db_state.conn.lock() {
                             if let Ok(incident) = insert_incident(
                                 &conn,
                                 "cmd_phishing",
-                                "critical",
+                                if action_taken == "killed" { "critical" } else { "high" },
                                 Some(&name),
                                 Some(pid_u32 as i64),
                                 Some(&cmd_line),
@@ -857,7 +874,11 @@ pub fn spawn_process_guard(app: AppHandle) {
                                 &reason,
                             ) {
                                 crate::shield::notify_windows_toast(
-                                    "ClearGuard: CMD Phishing Blocked",
+                                    if action_taken == "killed" {
+                                        "ClearGuard: CMD Phishing Blocked"
+                                    } else {
+                                        "ClearGuard: Suspicious Shell Command"
+                                    },
                                     &format!("{} ({}) - {}", name, action_taken, reason),
                                 );
                                 let _ = app.emit("security:incident_detected", incident);

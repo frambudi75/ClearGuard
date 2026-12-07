@@ -151,6 +151,15 @@ pub fn init_db() -> AppResult<DbState> {
             source          TEXT NOT NULL,
             added_at        TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            action          TEXT NOT NULL,
+            target          TEXT,
+            details         TEXT NOT NULL,
+            created_at      TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
         ",
     )?;
 
@@ -187,6 +196,7 @@ fn seed_default_settings(conn: &Connection) -> AppResult<()> {
         ("auto_quarantine", "false"),
         ("guard_download", "true"),
         ("guard_cmd_phishing", "true"),
+        ("cmd_auto_kill", "false"),
         ("guard_browser_shield", "true"),
         ("guard_ransomware", "true"),
         ("auto_clean_enabled", "false"),
@@ -261,6 +271,20 @@ pub fn set_setting(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
         "INSERT INTO app_settings (key, value, updated_at) VALUES (?1, ?2, ?3)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
         params![key, value, now],
+    )?;
+    Ok(())
+}
+
+pub fn insert_audit_log(
+    conn: &Connection,
+    action: &str,
+    target: Option<&str>,
+    details: &str,
+) -> AppResult<()> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO audit_logs (action, target, details, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![action, target, details, now],
     )?;
     Ok(())
 }

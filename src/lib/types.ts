@@ -127,6 +127,11 @@ export interface HostsEntry {
   suspicious: boolean;
 }
 
+export interface ActiveDnsInfo {
+  adapter: string;
+  servers: string[];
+}
+
 export interface WhitelistItem {
   id: number;
   value: string;

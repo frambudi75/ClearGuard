@@ -13,6 +13,7 @@ import type {
   SystemOverview,
   WhitelistBundle,
   HostsEntry,
+  ActiveDnsInfo,
   BrowserExtensionInfo,
   SignatureStats,
   SignatureSyncResult,
@@ -99,6 +100,7 @@ export const ipc = {
   setAutoClean: (enabled: boolean) => invoke<void>('set_auto_clean', { enabled }),
 
   inspectHostsFile: () => invoke<HostsEntry[]>('inspect_hosts_file'),
+  getActiveDns: () => invoke<ActiveDnsInfo[]>('get_active_dns'),
   setSafeDns: (provider: 'cloudflare_malware' | 'quad9' | 'dhcp') =>
     invoke<string>('set_safe_dns', { provider }),
   getWhitelists: () => invoke<WhitelistBundle>('get_whitelists'),

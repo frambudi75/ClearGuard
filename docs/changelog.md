@@ -11,6 +11,12 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 * **Windows Optimizer (`OptimizerView`):** *Trim Idle RAM* (Win32 `EmptyWorkingSet`), daftar *Top Heavy Apps* dengan tombol *End App*, *Flush DNS Cache*, *Power Plan Switcher*, serta toggle kurangi animasi, efek transparansi, dan Windows Update P2P.
 * **Disk Cleanup & Weekly Auto-Clean:** Penambahan kategori *Windows Thumbnail Cache*, *Windows Update Download Cache*, *Developer Package Caches (npm/pip)*, *Windows Recycle Bin*, serta toggle **Auto-Clean Weekly** di background dengan notifikasi Windows Toast.
 
+### Security Hardening (`v0.3.0`)
+* **Quarantine Vault AES-256-GCM:** Mengganti enkripsi XOR dengan **AES-256-GCM** (random 96-bit nonce per file), verifikasi integritas SHA-256 saat restore, serta blokir symlink dan path traversal (`..`).
+* **CMD Phishing Guard Alert-First:** Mengubah default dari *auto-kill* menjadi *Alert + Toast + Incident Report* (dengan tombol *Kill PID* langsung di Overview) agar tidak memutus skrip sah secara otomatis.
+* **Anti-Symlink & Audit Log:** Menambahkan pengecekan `symlink_metadata` di `cleaner/mod.rs` dan tabel `audit_logs` di SQLite untuk mencatat aksi karantina, firewall, DNS, proses, dan pembersihan.
+* **Active DNS Verification:** Menampilkan DNS aktif per adapter jaringan di menu **DNS & Settings**.
+
 ### Fixed
 * **Zero Console Flicker (`CREATE_NO_WINDOW`):** Seluruh eksekusi `powershell`, `netsh`, `netstat`, `ipconfig`, dan `powercfg` kini menggunakan `0x08000000` agar tidak pernah memunculkan jendela konsol hitam.
 * **Startup Monitor:** Merapikan kolom `Location` agar tombol `Disable/Enable` tidak terpotong, serta menambahkan elevasi UAC *on-demand* otomatis untuk item startup `HKLM`.
@@ -25,6 +31,12 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 * **USB & Drive Guard + Windows Privacy Toggles:** Pemindaian flashdisk (`autorun.inf`, `.lnk` shell, executable root) serta toggle privasi Windows (`HKCU`).
 * **Browser & Extension Shield + DNS & Hosts Guard:** Audit izin sensitif ekstensi Chrome/Edge, cek file `hosts`, dan preset DNS anti-phishing (`1.1.1.2` / `9.9.9.9`).
 * **Activity History & Export:** Riwayat scan/pembersihan dengan ekspor laporan CSV & JSON, plus halaman **About** dan **Native Windows Toast Notifications**.
+
+### Security Hardening (`v0.3.0`)
+* **Quarantine Vault AES-256-GCM:** Mengganti enkripsi XOR dengan **AES-256-GCM** (random 96-bit nonce per file), verifikasi integritas SHA-256 saat restore, serta blokir symlink dan path traversal (`..`).
+* **CMD Phishing Guard Alert-First:** Mengubah default dari *auto-kill* menjadi *Alert + Toast + Incident Report* (dengan tombol *Kill PID* langsung di Overview) agar tidak memutus skrip sah secara otomatis.
+* **Anti-Symlink & Audit Log:** Menambahkan pengecekan `symlink_metadata` di `cleaner/mod.rs` dan tabel `audit_logs` di SQLite untuk mencatat aksi karantina, firewall, DNS, proses, dan pembersihan.
+* **Active DNS Verification:** Menampilkan DNS aktif per adapter jaringan di menu **DNS & Settings**.
 
 ### Fixed
 * Memindahkan seluruh operasi I/O dan Windows API berat ke `async` + `spawn_blocking` serta menjaga state halaman tetap ter-mount saat pindah menu agar bebas *Not Responding* dan progres scan tidak ter-reset.

@@ -1,4 +1,4 @@
-use crate::db::{DbState, FirewallRuleRecord};
+use crate::db::{insert_audit_log, DbState, FirewallRuleRecord};
 use crate::error::{silent_cmd, AppError, AppResult};
 use chrono::Utc;
 use rusqlite::params;
@@ -198,6 +198,13 @@ pub async fn add_firewall_rule(
             created_at
         ],
     )?;
+
+    let _ = insert_audit_log(
+        &conn,
+        "add_firewall_rule",
+        Some(&rule_name),
+        &format!("{} {} rule added", direction, action),
+    );
 
     Ok(FirewallRuleRecord {
         id: conn.last_insert_rowid(),

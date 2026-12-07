@@ -1,4 +1,4 @@
-use crate::db::DbState;
+use crate::db::{insert_audit_log, DbState};
 use crate::error::{silent_cmd, AppError, AppResult};
 use chrono::Utc;
 use rusqlite::params;
@@ -11,6 +11,12 @@ pub struct HostsEntry {
     pub ip: String,
     pub domain: String,
     pub suspicious: bool,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct ActiveDnsInfo {
+    pub adapter: String,
+    pub servers: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -98,8 +104,53 @@ pub async fn inspect_hosts_file() -> AppResult<Vec<HostsEntry>> {
 }
 
 #[tauri::command]
-pub async fn set_safe_dns(provider: String) -> AppResult<String> {
-    tauri::async_runtime::spawn_blocking(move || {
+pub async fn get_active_dns() -> AppResult<Vec<ActiveDnsInfo>> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(target_os = "windows")]
+        {
+            let script = r#"
+Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | ForEach-Object {
+  $idx = $_.ifIndex
+  $addr = (Get-DnsClientServerAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses
+  [PSCustomObject]@{ adapter = $_.Name; servers = @($addr) }
+} | ConvertTo-Json -Compress
+"#;
+            let out = silent_cmd("powershell")
+                .args(["-NoProfile", "-Command", script])
+                .output()?;
+            let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if raw.is_empty() {
+                return Ok(Vec::new());
+            }
+            let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+            let arr = match parsed {
+                serde_json::Value::Array(a) => a,
+                obj @ serde_json::Value::Object(_) => vec![obj],
+                _ => Vec::new(),
+            };
+            let list = arr
+                .into_iter()
+                .map(|v| ActiveDnsInfo {
+                    adapter: v["adapter"].as_str().unwrap_or("Adapter").to_string(),
+                    servers: v["servers"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                        .unwrap_or_default(),
+                })
+                .collect();
+            return Ok(list);
+        }
+        #[cfg(not(target_os = "windows"))]
+        Ok(Vec::new())
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("DNS query failed: {}", e)))?
+}
+
+#[tauri::command]
+pub async fn set_safe_dns(db: State<'_, DbState>, provider: String) -> AppResult<String> {
+    let provider_clone = provider.clone();
+    let msg = tauri::async_runtime::spawn_blocking(move || {
         #[cfg(target_os = "windows")]
         {
             let script = match provider.as_str() {
@@ -142,7 +193,12 @@ pub async fn set_safe_dns(provider: String) -> AppResult<String> {
         }
     })
     .await
-    .map_err(|e| AppError::Operation(format!("DNS task failed: {}", e)))?
+    .map_err(|e| AppError::Operation(format!("DNS task failed: {}", e)))??;
+
+    if let Ok(conn) = db.conn.lock() {
+        let _ = insert_audit_log(&conn, "set_safe_dns", Some(&provider_clone), &msg);
+    }
+    Ok(msg)
 }
 
 #[tauri::command]

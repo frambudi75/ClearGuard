@@ -61,6 +61,18 @@
     await loadData();
   }
 
+  async function killIncidentProcess(pid: number | null, incId: number) {
+    if (!isTauriRuntime() || !pid) return;
+    error = null;
+    try {
+      await ipc.killProcess(pid);
+      await ipc.acknowledgeIncident(incId);
+      await loadData();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   async function toggleGuard(guard: 'download' | 'cmd_phishing' | 'browser_shield' | 'ransomware', val: boolean) {
     if (guard === 'download') downloadGuard = val;
     if (guard === 'cmd_phishing') cmdGuard = val;
@@ -324,7 +336,15 @@
                   {/if}
                 </td>
                 <td class="mono px-4 py-2.5 text-xs text-[#10B981]">{inc.action_taken}</td>
-                <td class="px-4 py-2.5 text-right">
+                <td class="px-4 py-2.5 text-right space-x-1.5">
+                  {#if !inc.acknowledged && inc.pid && inc.action_taken === 'alerted'}
+                    <button
+                      onclick={() => killIncidentProcess(inc.pid, inc.id)}
+                      class="inline-flex items-center gap-1 rounded border border-[#EF4444]/40 bg-[#EF4444]/15 px-2 py-1 text-xs text-[#F87171] hover:bg-[#EF4444]/25 cursor-pointer"
+                    >
+                      Kill PID {inc.pid}
+                    </button>
+                  {/if}
                   {#if !inc.acknowledged}
                     <button
                       onclick={() => ackIncident(inc.id)}

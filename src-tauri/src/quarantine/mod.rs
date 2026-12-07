@@ -1,22 +1,54 @@
-use crate::db::{DbState, QuarantineItem};
+use crate::db::{insert_audit_log, DbState, QuarantineItem};
 use crate::error::{AppError, AppResult};
+use aes_gcm::{
+    aead::{Aead, KeyInit},
+    Aes256Gcm, Nonce,
+};
 use chrono::Utc;
+use rand::RngCore;
 use rusqlite::params;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use tauri::State;
-
-const VAULT_XOR_KEY: u8 = 0x5A;
 
 fn vault_dir(db: &DbState) -> PathBuf {
     db.data_dir.join("quarantine")
 }
 
-fn transform_bytes(data: &mut [u8]) {
-    for b in data.iter_mut() {
-        *b ^= VAULT_XOR_KEY;
+fn load_or_create_vault_key(db: &DbState) -> AppResult<[u8; 32]> {
+    let key_path = db.data_dir.join("vault.key");
+    if key_path.exists() {
+        let bytes = fs::read(&key_path)?;
+        if bytes.len() == 32 {
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&bytes);
+            return Ok(key);
+        }
     }
+
+    let mut key = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut key);
+    fs::write(&key_path, &key)?;
+    Ok(key)
+}
+
+fn validate_safe_restore_path(path: &Path) -> AppResult<()> {
+    for comp in path.components() {
+        if matches!(comp, Component::ParentDir) {
+            return Err(AppError::Validation(
+                "Restore path contains invalid parent traversal (..)".into(),
+            ));
+        }
+    }
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return Err(AppError::Protected(
+                "Refusing to restore onto a symbolic link".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub fn compute_sha256(path: &Path) -> AppResult<String> {
@@ -33,23 +65,44 @@ pub fn quarantine_file(
     threat_name: String,
 ) -> AppResult<QuarantineItem> {
     let source = PathBuf::from(&file_path);
-    if !source.exists() || !source.is_file() {
-        return Err(AppError::Validation("Target file does not exist".into()));
+    let meta = fs::symlink_metadata(&source)
+        .map_err(|_| AppError::Validation("Target file does not exist".into()))?;
+    if meta.file_type().is_symlink() {
+        return Err(AppError::Protected(
+            "Refusing to quarantine a symbolic link".into(),
+        ));
+    }
+    if !meta.is_file() {
+        return Err(AppError::Validation("Target is not a regular file".into()));
     }
 
-    let mut content = fs::read(&source)?;
+    let content = fs::read(&source)?;
     let file_size = content.len() as i64;
     let mut hasher = Sha256::new();
     hasher.update(&content);
     let sha256_hash = hex::encode(hasher.finalize());
 
-    transform_bytes(&mut content);
+    let key = load_or_create_vault_key(&db)?;
+    let cipher = Aes256Gcm::new_from_slice(&key)
+        .map_err(|e| AppError::Operation(format!("Cipher init failed: {}", e)))?;
+
+    let mut nonce_bytes = [0u8; 12];
+    rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+    let nonce = Nonce::from_slice(&nonce_bytes);
+
+    let ciphertext = cipher
+        .encrypt(nonce, content.as_ref())
+        .map_err(|e| AppError::Operation(format!("Quarantine encryption failed: {}", e)))?;
+
+    let mut blob = Vec::with_capacity(12 + ciphertext.len());
+    blob.extend_from_slice(&nonce_bytes);
+    blob.extend_from_slice(&ciphertext);
 
     let now = Utc::now();
     let vault_filename = format!("{}_{}.cgq", now.timestamp_millis(), &sha256_hash[..12]);
     let dest = vault_dir(&db).join(&vault_filename);
 
-    fs::write(&dest, &content)?;
+    fs::write(&dest, &blob)?;
     fs::remove_file(&source)?;
 
     let quarantined_at = now.to_rfc3339();
@@ -64,6 +117,12 @@ pub fn quarantine_file(
         params![file_path, vault_filename, sha256_hash, threat_name, file_size, quarantined_at],
     )?;
     let id = conn.last_insert_rowid();
+    let _ = insert_audit_log(
+        &conn,
+        "quarantine_file",
+        Some(&file_path),
+        &format!("Encrypted with AES-256-GCM (threat: {})", threat_name),
+    );
 
     Ok(QuarantineItem {
         id,
@@ -116,25 +175,50 @@ pub fn restore_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
         .lock()
         .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
 
-    let (original_path, vault_filename): (String, String) = conn.query_row(
-        "SELECT original_path, vault_filename FROM quarantine_items WHERE id = ?1 AND restored_at IS NULL",
+    let (original_path, vault_filename, expected_sha256): (String, String, String) = conn.query_row(
+        "SELECT original_path, vault_filename, sha256_hash FROM quarantine_items WHERE id = ?1 AND restored_at IS NULL",
         params![id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
 
+    let restore_path = PathBuf::from(&original_path);
+    validate_safe_restore_path(&restore_path)?;
+
     let vault_file = vault_dir(&db).join(&vault_filename);
-    if !vault_file.exists() {
-        return Err(AppError::Operation("Quarantine file missing from vault".into()));
+    let vault_meta = fs::symlink_metadata(&vault_file)
+        .map_err(|_| AppError::Operation("Quarantine file missing from vault".into()))?;
+    if vault_meta.file_type().is_symlink() {
+        return Err(AppError::Protected("Vault file is a symbolic link".into()));
     }
 
-    let mut content = fs::read(&vault_file)?;
-    transform_bytes(&mut content);
+    let blob = fs::read(&vault_file)?;
+    if blob.len() < 13 {
+        return Err(AppError::Operation(
+            "Corrupted quarantine file (invalid header)".into(),
+        ));
+    }
 
-    let restore_path = PathBuf::from(&original_path);
+    let key = load_or_create_vault_key(&db)?;
+    let cipher = Aes256Gcm::new_from_slice(&key)
+        .map_err(|e| AppError::Operation(format!("Cipher init failed: {}", e)))?;
+    let nonce = Nonce::from_slice(&blob[..12]);
+    let plaintext = cipher
+        .decrypt(nonce, &blob[12..])
+        .map_err(|_| AppError::Operation("Quarantine decryption/integrity tag failed".into()))?;
+
+    let mut hasher = Sha256::new();
+    hasher.update(&plaintext);
+    let actual_sha256 = hex::encode(hasher.finalize());
+    if actual_sha256 != expected_sha256 {
+        return Err(AppError::Operation(
+            "Integrity check failed: restored SHA-256 does not match original".into(),
+        ));
+    }
+
     if let Some(parent) = restore_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&restore_path, &content)?;
+    fs::write(&restore_path, &plaintext)?;
     fs::remove_file(&vault_file)?;
 
     let now = Utc::now().to_rfc3339();
@@ -142,6 +226,12 @@ pub fn restore_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
         "UPDATE quarantine_items SET restored_at = ?1 WHERE id = ?2",
         params![now, id],
     )?;
+    let _ = insert_audit_log(
+        &conn,
+        "restore_quarantine",
+        Some(&original_path),
+        "Verified SHA-256 integrity and restored from AES-256-GCM vault",
+    );
 
     Ok(())
 }
@@ -153,10 +243,10 @@ pub fn delete_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
         .lock()
         .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
 
-    let vault_filename: String = conn.query_row(
-        "SELECT vault_filename FROM quarantine_items WHERE id = ?1",
+    let (vault_filename, original_path): (String, String) = conn.query_row(
+        "SELECT vault_filename, original_path FROM quarantine_items WHERE id = ?1",
         params![id],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
 
     let vault_file = vault_dir(&db).join(&vault_filename);
@@ -165,5 +255,11 @@ pub fn delete_quarantine(db: State<'_, DbState>, id: i64) -> AppResult<()> {
     }
 
     conn.execute("DELETE FROM quarantine_items WHERE id = ?1", params![id])?;
+    let _ = insert_audit_log(
+        &conn,
+        "delete_quarantine",
+        Some(&original_path),
+        "Permanently deleted quarantined item",
+    );
     Ok(())
 }
