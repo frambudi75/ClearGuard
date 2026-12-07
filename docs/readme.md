@@ -6,14 +6,14 @@
 
 ---
 
-## Fitur Utama (`v0.2.0`)
-* **Antimalware, Signature Sync & Quarantine:** Pemindaian paralel (`Quick`/`Custom`/`Full`) dengan database hash SHA-256 yang dapat diperbarui (*public threat feed*) + **Ransomware Burst Guard** & **Quarantine Vault**.
-* **Process, Network & Startup Monitor:** Inspeksi aplikasi background secara *async*, verifikasi *Digital Signature* (`Signed`/`Unsigned`), deteksi path mencurigakan, koneksi TCP + *Block IP*, serta **Disable/Enable Startup Items**.
-* **Firewall Control:** Pantau koneksi keluar/masuk dan kelola aturan blokir langsung melalui Windows Defender Firewall.
-* **Storage Cleaner:** Analisis ruang disk dan pembersihan file sampah aman dengan mode *Dry-Run*, plus **Large File Finder** dengan tombol **Delete** langsung.
-* **Browser Shield & DNS Guard:** Audit izin sensitif ekstensi Chrome/Edge, cek file `hosts`, dan preset DNS anti-phishing (`1.1.1.2` / `9.9.9.9`).
-* **USB Guard & Windows Privacy:** Scan flashdisk (`autorun.inf`, `.lnk` shell) serta toggle privasi Windows (`HKCU`).
-* **Activity History, Toast & Tray-First:** Riwayat scan/pembersihan dengan ekspor CSV/JSON, notifikasi toast Windows native, dan *Auto-Start `--minimized`* di System Tray (`< 20 MB` RAM).
+## Fitur Utama (`v0.3.0`)
+* **Antimalware, Signature Sync & AES-256-GCM Quarantine:** Pemindaian paralel (`Quick`/`Custom`/`Full`) dengan database hash SHA-256 yang dapat diperbarui, **Ransomware Burst Guard**, serta **Quarantine Vault** terenkripsi AES-256-GCM (verifikasi integritas SHA-256 saat restore & anti-symlink).
+* **Process, Network & Startup Monitor:** Inspeksi aplikasi background secara *async* tanpa *console flicker* (`CREATE_NO_WINDOW`), verifikasi *Digital Signature*, *Alert-First* CMD Phishing Guard, koneksi TCP + *Block IP*, serta **Disable/Enable Startup Items** (`HKCU`/`HKLM` UAC *on-demand*).
+* **Windows Optimizer:** *Trim Idle RAM* (`EmptyWorkingSet`), *Top Heavy Background Apps* + *End App*, *Flush DNS Cache*, *Power Plan Switcher*, serta toggle animasi & efek transparansi Windows.
+* **Firewall Control:** Pantau koneksi dan kelola aturan blokir melalui Windows Defender Firewall dengan pencatatan ke `audit_logs`.
+* **Disk Cleanup & Storage Cleaner:** Kategori Disk Cleanup + jadwal **Auto-Clean Weekly**, *Dry-Run* wajib, serta **Large File Finder** dengan tombol **Delete** langsung.
+* **Browser Shield, DNS Guard & USB Guard:** Audit izin sensitif ekstensi Chrome/Edge, tampilan **Active DNS** & preset anti-phishing (`1.1.1.2` / `9.9.9.9`), cek file `hosts`, serta scan flashdisk USB.
+* **Activity History, Auto-Update & Tray-First:** Ekspor laporan CSV/JSON, **Check for Updates** via GitHub Releases (menu About & System Tray), notifikasi Toast Windows native, dan *Auto-Start `--minimized`* di System Tray (`< 20 MB` RAM).
 
 ---
 
