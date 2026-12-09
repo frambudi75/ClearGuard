@@ -605,7 +605,7 @@ fn store_threat_signatures(
             }
         }
         tx.execute(
-            "INSERT INTO app_settings (key, value) VALUES ('last_signature_sync_at', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            "INSERT INTO app_settings (key, value, updated_at) VALUES ('last_signature_sync_at', ?1, ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
             params![now],
         )?;
     }
@@ -857,7 +857,7 @@ mod tests {
     fn test_signature_sync_store_and_schedule() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch(
-            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
              CREATE TABLE malware_signatures (
                  sha256 TEXT PRIMARY KEY,
                  label TEXT NOT NULL,

@@ -45,7 +45,7 @@ Terinspirasi oleh kejelasan visual *Linear*, *Mullvad VPN*, dan *Windows 11 Sett
 
 ---
 
-## 4. Struktur Navigasi (`v0.6.3`)
+## 4. Struktur Navigasi (`v0.6.4`)
 Sidebar kiri berukuran tetap (`220px`) dengan komponen halaman tetap ter-mount (*state-preserving* saat pindah menu):
 1. **Overview** — Status sistem aktual, metrik CPU/RAM/Disk real-time (polling 2 detik), toggle real-time guards + auto-start, dan Security Incident Report (dengan tombol *Kill PID* untuk alert).
 2. **Malware Scan** — *Quick/Custom/Full Scan*, tombol **Update Signatures**, daftar ancaman (*Ignore* / *Quarantine*), dan tab **Quarantine Vault** (AES-256-GCM).
@@ -57,6 +57,6 @@ Sidebar kiri berukuran tetap (`220px`) dengan komponen halaman tetap ter-mount (
 8. **Optimizer** — *Trim Idle RAM*, *Top Heavy Apps*, *Flush DNS*, *Power Plan Switcher*, dan toggle animasi/transparansi.
 9. **Activity History** — Riwayat scan/pembersihan lengkap dengan ekspor **CSV / JSON**.
 10. **DNS & Settings** — Tampilan **Active DNS**, DNS anti-phishing, inspeksi file `hosts`, Whitelist Manager, dan **Restart as Admin**.
-11. **About** — Info versi `v0.6.3`, fitur inti, **Check for Updates** (GitHub Releases dengan verifikasi SHA-256 wajib), dan informasi developer.
+11. **About** — Info versi `v0.6.4`, fitur inti, **Check for Updates** (GitHub Releases dengan verifikasi SHA-256 wajib), dan informasi developer.
 
 Footer sidebar menampilkan versi aplikasi dan indikator status **Service / Admin Privilege**.

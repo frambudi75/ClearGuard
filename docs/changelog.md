@@ -4,6 +4,13 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.6.4] — 2026-12-09 (Hotfix `app_settings.updated_at`)
+### Fixed
+* **Signature Sync DB Constraint (`scanner/mod.rs`):** Menyertakan kolom `updated_at` saat menyimpan `last_signature_sync_at` ke `app_settings` sehingga tombol **Update Signatures** maupun background auto-updater tidak gagal dengan error `NOT NULL constraint failed: app_settings.updated_at`.
+* **Tests:** Menyamakan skema `app_settings` pada unit test `test_signature_sync_store_and_schedule` dengan skema produksi.
+
+---
+
 ## [0.6.3] — 2026-12-09 (Reliable GitHub Releases Update Fallback)
 ### Fixed
 * **GitHub Releases Update Checker (`shield/mod.rs`):** Menambahkan fallback otomatis ke halaman web `github.com/frambudi75/ClearGuard/releases/latest` dan `expanded_assets/<tag>` saat `api.github.com` terkena *rate limit* `403 Forbidden`, serta menampilkan pesan error jaringan yang jujur.

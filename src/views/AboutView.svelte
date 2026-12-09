@@ -81,7 +81,7 @@
         <div class="flex items-center gap-2.5">
           <h1 class="text-xl font-semibold text-[#F8FAFC]">ClearGuard</h1>
           <span class="mono rounded border border-[#10B981]/30 bg-[#10B981]/10 px-2 py-0.5 text-xs text-[#10B981]">
-            v0.6.3
+            v0.6.4
           </span>
         </div>
         <p class="mt-1 text-sm text-[#94A3B8]">
