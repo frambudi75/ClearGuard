@@ -880,10 +880,29 @@ try {
     sha256 = $digest
   } | ConvertTo-Json -Compress
 } catch {
-  [PSCustomObject]@{
-    ok = $false
-    err = $_.Exception.Message
-  } | ConvertTo-Json -Compress
+  try {
+    $web = Invoke-WebRequest -Uri 'https://github.com/frambudi75/ClearGuard/releases/latest' -UseBasicParsing -TimeoutSec 15
+    $finalUri = $web.BaseResponse.ResponseUri.AbsoluteUri
+    $tagMatch = [regex]::Match($finalUri, '/releases/tag/([^/?#]+)$')
+    if (-not $tagMatch.Success) { throw "Could not resolve latest release tag" }
+    $tag = $tagMatch.Groups[1].Value
+    $assetsResp = Invoke-WebRequest -Uri "https://github.com/frambudi75/ClearGuard/releases/expanded_assets/$tag" -UseBasicParsing -TimeoutSec 15
+    $assetMatch = [regex]::Match($assetsResp.Content, '(/frambudi75/ClearGuard/releases/download/[^"''\s]+-setup\.exe)[\s\S]{0,1500}?sha256:([a-fA-F0-9]{64})')
+    $dlUrl = if ($assetMatch.Success) { "https://github.com" + $assetMatch.Groups[1].Value } else { $null }
+    $sha = if ($assetMatch.Success) { $assetMatch.Groups[2].Value.ToLowerInvariant() } else { $null }
+    [PSCustomObject]@{
+      ok = $true
+      tag = $tag
+      body = "Release $tag on GitHub."
+      url = $dlUrl
+      sha256 = $sha
+    } | ConvertTo-Json -Compress
+  } catch {
+    [PSCustomObject]@{
+      ok = $false
+      err = $_.Exception.Message
+    } | ConvertTo-Json -Compress
+  }
 }
 "#;
         let out = silent_cmd("powershell")
@@ -893,6 +912,7 @@ try {
         let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
 
         if !v["ok"].as_bool().unwrap_or(false) {
+            let detail = v["err"].as_str().unwrap_or("Unknown network error");
             return Ok(UpdateCheckResult {
                 current_version: current_clone,
                 latest_version: None,
@@ -900,7 +920,7 @@ try {
                 release_notes: None,
                 download_url: None,
                 expected_sha256: None,
-                status_message: "No public release found yet on GitHub (or repository is private).".into(),
+                status_message: format!("Unable to check GitHub Releases ({}).", detail),
             });
         }
 

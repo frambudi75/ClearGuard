@@ -4,6 +4,12 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.6.3] — 2026-12-09 (Reliable GitHub Releases Update Fallback)
+### Fixed
+* **GitHub Releases Update Checker (`shield/mod.rs`):** Menambahkan fallback otomatis ke halaman web `github.com/frambudi75/ClearGuard/releases/latest` dan `expanded_assets/<tag>` saat `api.github.com` terkena *rate limit* `403 Forbidden`, serta menampilkan pesan error jaringan yang jujur.
+
+---
+
 ## [0.6.2] — 2026-12-09 (Automatic 24h Signature Sync)
 ### Added
 * **Automatic Signature Updater (`scanner/mod.rs`, `lib.rs`):** Menjalankan background updater setiap 24 jam (dengan delay awal 30 detik setelah startup) untuk memperbarui hash SHA-256 dari feed `romainmarcoux/malicious-hash` tanpa mengunci database selama proses download.
