@@ -1,7 +1,7 @@
 use crate::db::{get_setting_bool, insert_incident, DbState};
 use crate::error::{silent_cmd, AppError, AppResult};
 use crate::quarantine::compute_sha256;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use rayon::prelude::*;
 use rusqlite::params;
@@ -555,43 +555,42 @@ pub fn get_signature_stats(db: State<'_, DbState>) -> AppResult<SignatureStats> 
     })
 }
 
-#[tauri::command]
-pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<SignatureSyncResult> {
-    let hashes = tauri::async_runtime::spawn_blocking(|| -> AppResult<Vec<String>> {
-        let output = silent_cmd("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                "(Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/romainmarcoux/malicious-hash/main/full-hash-sha256-aa.txt' -UseBasicParsing -TimeoutSec 25).Content",
-            ])
-            .output()?;
+const SIGNATURE_FEED_URL: &str =
+    "https://raw.githubusercontent.com/romainmarcoux/malicious-hash/main/full-hash-sha256-aa.txt";
 
-        if !output.status.success() {
-            let err = String::from_utf8_lossy(&output.stderr);
-            return Err(AppError::Operation(format!(
-                "Failed to fetch threat signature feed: {}",
-                err.trim()
-            )));
-        }
+fn fetch_threat_signatures_blocking() -> AppResult<Vec<String>> {
+    let ps_cmd = format!(
+        "(Invoke-WebRequest -Uri '{}' -UseBasicParsing -TimeoutSec 25).Content",
+        SIGNATURE_FEED_URL
+    );
+    let output = silent_cmd("powershell")
+        .args(["-NoProfile", "-Command", &ps_cmd])
+        .output()?;
 
-        let body = String::from_utf8_lossy(&output.stdout);
-        let parsed: Vec<String> = body
-            .lines()
-            .map(str::trim)
-            .filter(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
-            .take(5000)
-            .map(|l| l.to_ascii_lowercase())
-            .collect();
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        return Err(AppError::Operation(format!(
+            "Failed to fetch threat signature feed: {}",
+            err.trim()
+        )));
+    }
 
-        Ok(parsed)
-    })
-    .await
-    .map_err(|e| AppError::Operation(format!("Signature sync task failed: {}", e)))??;
+    let body = String::from_utf8_lossy(&output.stdout);
+    let parsed: Vec<String> = body
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
+        .take(5000)
+        .map(|l| l.to_ascii_lowercase())
+        .collect();
 
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
+    Ok(parsed)
+}
+
+fn store_threat_signatures(
+    conn: &rusqlite::Connection,
+    hashes: &[String],
+) -> AppResult<SignatureSyncResult> {
     let now = Utc::now().to_rfc3339();
     let mut newly_added = 0usize;
 
@@ -600,11 +599,15 @@ pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<Signatu
         let mut stmt = tx.prepare(
             "INSERT OR IGNORE INTO malware_signatures (sha256, label, source, added_at) VALUES (?1, 'MaliciousHash.SHA256', 'public-feed', ?2)",
         )?;
-        for h in &hashes {
+        for h in hashes {
             if stmt.execute(params![h, now])? > 0 {
                 newly_added += 1;
             }
         }
+        tx.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('last_signature_sync_at', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![now],
+        )?;
     }
     tx.commit()?;
 
@@ -616,6 +619,73 @@ pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<Signatu
         total_signatures,
         newly_added,
     })
+}
+
+fn is_signature_sync_due(conn: &rusqlite::Connection) -> bool {
+    if !get_setting_bool(conn, "auto_update_signatures", true) {
+        return false;
+    }
+
+    let last_str: String = conn
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = 'last_signature_sync_at'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or_default();
+
+    if last_str.trim().is_empty() {
+        return true;
+    }
+
+    if let Ok(last_dt) = DateTime::parse_from_rfc3339(&last_str) {
+        let elapsed = Utc::now().signed_duration_since(last_dt.with_timezone(&Utc));
+        return elapsed.num_hours() >= 24;
+    }
+
+    true
+}
+
+#[tauri::command]
+pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<SignatureSyncResult> {
+    let hashes = tauri::async_runtime::spawn_blocking(fetch_threat_signatures_blocking)
+        .await
+        .map_err(|e| AppError::Operation(format!("Signature sync task failed: {}", e)))??;
+
+    let conn = db
+        .conn
+        .lock()
+        .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
+    store_threat_signatures(&conn, &hashes)
+}
+
+/// Automatically refreshes SHA-256 threat signatures every 24 hours in the background.
+pub fn spawn_signature_auto_updater(app: AppHandle) {
+    std::thread::spawn(move || {
+        // Delay initial check so app startup stays fast and responsive
+        std::thread::sleep(std::time::Duration::from_secs(30));
+
+        loop {
+            let should_sync = app
+                .try_state::<DbState>()
+                .and_then(|db| db.conn.lock().ok().map(|c| is_signature_sync_due(&c)))
+                .unwrap_or(false);
+
+            if should_sync {
+                if let Ok(hashes) = fetch_threat_signatures_blocking() {
+                    if let Some(db) = app.try_state::<DbState>() {
+                        if let Ok(conn) = db.conn.lock() {
+                            if let Ok(res) = store_threat_signatures(&conn, &hashes) {
+                                let _ = app.emit("scanner:signatures_updated", res);
+                            }
+                        }
+                    }
+                }
+            }
+
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    });
 }
 
 /// Watches Documents and Desktop for ransomware-like extensions or sudden mass file modifications.
@@ -781,5 +851,35 @@ mod tests {
         assert_eq!(mshta_res.unwrap().1, "YARA.ClearGuard_Mshta_Remote_Loader");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_signature_sync_store_and_schedule() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE malware_signatures (
+                 sha256 TEXT PRIMARY KEY,
+                 label TEXT NOT NULL,
+                 source TEXT NOT NULL,
+                 added_at TEXT NOT NULL
+             );",
+        )
+        .unwrap();
+
+        assert!(is_signature_sync_due(&conn));
+
+        let hashes = vec!["a".repeat(64), "b".repeat(64)];
+        let res1 = store_threat_signatures(&conn, &hashes).unwrap();
+        assert_eq!(res1.newly_added, 2);
+        assert_eq!(res1.total_signatures, 2);
+
+        // Immediately after syncing, another auto-sync should not be due for 24h
+        assert!(!is_signature_sync_due(&conn));
+
+        // Deduplication on repeated hash insert
+        let res2 = store_threat_signatures(&conn, &hashes).unwrap();
+        assert_eq!(res2.newly_added, 0);
+        assert_eq!(res2.total_signatures, 2);
     }
 }

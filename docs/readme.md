@@ -6,7 +6,7 @@
 
 ---
 
-## Fitur Utama (`v0.6.1`)
+## Fitur Utama (`v0.6.2`)
 * **Antimalware, YARA-X, Signature Sync & AES-256-GCM Quarantine:** Pemindaian paralel (`Quick`/`Custom`/`Full`) dengan **YARA-X** (`yara-x`) + database hash SHA-256 yang dapat diperbarui, **Ransomware Burst Guard**, serta **Quarantine Vault** terenkripsi AES-256-GCM (verifikasi integritas SHA-256 saat restore & anti-symlink).
 * **Process, Network & Startup Monitor:** Inspeksi aplikasi background secara *async* tanpa *console flicker* (`CREATE_NO_WINDOW`), verifikasi *Digital Signature*, *Alert-First* CMD Phishing Guard, koneksi TCP + *Block IP*, serta **Disable/Enable Startup Items** (`HKCU`/`HKLM` UAC *on-demand*).
 * **Windows Optimizer:** *Trim Idle RAM* (`EmptyWorkingSet`), *Top Heavy Background Apps* + *End App*, *Flush DNS Cache*, *Power Plan Switcher*, serta toggle animasi & efek transparansi Windows.

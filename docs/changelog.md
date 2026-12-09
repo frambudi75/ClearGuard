@@ -4,6 +4,13 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.6.2] — 2026-12-09 (Automatic 24h Signature Sync)
+### Added
+* **Automatic Signature Updater (`scanner/mod.rs`, `lib.rs`):** Menjalankan background updater setiap 24 jam (dengan delay awal 30 detik setelah startup) untuk memperbarui hash SHA-256 dari feed `romainmarcoux/malicious-hash` tanpa mengunci database selama proses download.
+* **Tests:** Menambahkan unit test `test_signature_sync_store_and_schedule` untuk memverifikasi penyimpanan, deduplikasi, dan interval jadwal 24 jam.
+
+---
+
 ## [0.6.1] — 2026-12-08 (Low-Overhead & Bounded Worker Pool)
 ### Improved
 * **Bounded Download Watcher Pool (`scanner/mod.rs`):** Mengganti *per-file thread spawn* dengan **2-worker bounded pool** + `sync_channel(64)` dan pre-compile YARA-X rules sekali saja saat startup agar ekstraksi file massal tidak memicu lonjakan CPU/RAM.

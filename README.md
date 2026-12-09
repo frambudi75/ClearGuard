@@ -8,7 +8,7 @@
 
 ---
 
-## Fitur Utama (`v0.6.1`)
+## Fitur Utama (`v0.6.2`)
 * **Antimalware, YARA-X, Signature Sync & AES-256-GCM Quarantine:**
   * Pemindaian paralel (`Quick`/`Custom`/`Full`) dengan **YARA-X** (`yara-x` v0.14) + database hash SHA-256 lokal (`malware_signatures`) yang dapat disinkronkan dari threat feed publik.
   * **Bounded 2-Worker Download Watcher** (`Downloads` & `Temp`) dengan deteksi stabilitas file hingga 60 detik.

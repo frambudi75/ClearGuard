@@ -114,6 +114,7 @@ pub fn run() {
             scanner::spawn_ransomware_guard(app.handle().clone());
             monitor::spawn_process_guard(app.handle().clone());
             cleaner::spawn_auto_cleaner(app.handle().clone());
+            scanner::spawn_signature_auto_updater(app.handle().clone());
 
             if let Some(db_state) = app.try_state::<db::DbState>() {
                 monitor::ensure_autostart_on_launch(&db_state);
