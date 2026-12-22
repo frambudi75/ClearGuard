@@ -861,70 +861,151 @@ fn parse_semver(v: &str) -> (u64, u64, u64) {
     )
 }
 
+fn extract_expanded_asset_and_sha(html: &str) -> (Option<String>, Option<String>) {
+    let prefix = "/frambudi75/ClearGuard/releases/download/";
+    let Some(start) = html.find(prefix) else {
+        return (None, None);
+    };
+    let after_start = &html[start..];
+    let Some(quote_end) = after_start.find(['"', '\'']) else {
+        return (None, None);
+    };
+    let rel_path = &after_start[..quote_end];
+    if !rel_path.ends_with("-setup.exe") {
+        // Fallback scan for any -setup.exe link
+        if let Some(exe_pos) = html.find("-setup.exe") {
+            if let Some(href_start) = html[..exe_pos].rfind(prefix) {
+                let candidate = &html[href_start..exe_pos + "-setup.exe".len()];
+                let window = &html[exe_pos..html.len().min(exe_pos + 1500)];
+                let sha = extract_sha256_near(window);
+                return (Some(format!("https://github.com{}", candidate)), sha);
+            }
+        }
+        return (None, None);
+    }
+    let window = &after_start[quote_end..after_start.len().min(quote_end + 1500)];
+    let sha = extract_sha256_near(window);
+    (Some(format!("https://github.com{}", rel_path)), sha)
+}
+
+fn extract_sha256_near(slice: &str) -> Option<String> {
+    let pos = slice.find("sha256:")?;
+    let hex_part = slice.get(pos + 7..pos + 7 + 64)?;
+    if hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(hex_part.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+struct LatestReleaseInfo {
+    tag: String,
+    body: Option<String>,
+    download_url: Option<String>,
+    expected_sha256: Option<String>,
+}
+
+fn fetch_latest_release_info(current: &str) -> Result<LatestReleaseInfo, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(15))
+        .build();
+
+    // Primary: GitHub REST API
+    if let Ok(resp) = agent
+        .get("https://api.github.com/repos/frambudi75/ClearGuard/releases/latest")
+        .set("User-Agent", "ClearGuard-Updater")
+        .call()
+    {
+        if let Ok(json) = serde_json::from_reader::<_, serde_json::Value>(resp.into_reader()) {
+            let tag = json["tag_name"].as_str().unwrap_or("").to_string();
+            if !tag.is_empty() {
+                let body = json["body"].as_str().map(String::from);
+                let mut dl_url = None;
+                let mut sha = None;
+                if let Some(assets) = json["assets"].as_array() {
+                    if let Some(asset) = assets.iter().find(|a| {
+                        a["name"]
+                            .as_str()
+                            .map(|n| n.ends_with("-setup.exe"))
+                            .unwrap_or(false)
+                    }) {
+                        dl_url = asset["browser_download_url"].as_str().map(String::from);
+                        sha = asset["digest"]
+                            .as_str()
+                            .and_then(|d| d.strip_prefix("sha256:"))
+                            .map(|s| s.to_ascii_lowercase());
+                    }
+                }
+                return Ok(LatestReleaseInfo {
+                    tag,
+                    body,
+                    download_url: dl_url,
+                    expected_sha256: sha,
+                });
+            }
+        }
+    }
+
+    // Fallback: GitHub web releases/latest redirect + expanded_assets
+    let web = agent
+        .get("https://github.com/frambudi75/ClearGuard/releases/latest")
+        .set("User-Agent", "ClearGuard-Updater")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let final_uri = web.get_url().to_string();
+    let tag = final_uri
+        .rsplit("/releases/tag/")
+        .next()
+        .map(|s| s.split(['?', '#']).next().unwrap_or("").to_string())
+        .filter(|s| !s.is_empty() && *s != final_uri)
+        .ok_or_else(|| format!("Could not resolve latest release tag from {}", current))?;
+
+    let assets_url = format!(
+        "https://github.com/frambudi75/ClearGuard/releases/expanded_assets/{}",
+        tag
+    );
+    let assets_resp = agent
+        .get(&assets_url)
+        .set("User-Agent", "ClearGuard-Updater")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let html = assets_resp.into_string().map_err(|e| e.to_string())?;
+    let (dl_url, sha) = extract_expanded_asset_and_sha(&html);
+    let body = Some(format!("Release {} on GitHub.", tag));
+    Ok(LatestReleaseInfo {
+        tag,
+        body,
+        download_url: dl_url,
+        expected_sha256: sha,
+    })
+}
+
 #[tauri::command]
 pub async fn check_for_updates() -> AppResult<UpdateCheckResult> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let current_clone = current.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let script = r#"
-try {
-  $resp = Invoke-RestMethod -Uri 'https://api.github.com/repos/frambudi75/ClearGuard/releases/latest' -Headers @{ 'User-Agent' = 'ClearGuard-Updater' } -TimeoutSec 15
-  $asset = $resp.assets | Where-Object { $_.name -like '*-setup.exe' } | Select-Object -First 1
-  $digest = if ($asset -and $asset.digest -and $asset.digest.StartsWith('sha256:')) { $asset.digest.Substring(7) } else { $null }
-  [PSCustomObject]@{
-    ok = $true
-    tag = $resp.tag_name
-    body = $resp.body
-    url = if ($asset) { $asset.browser_download_url } else { $null }
-    sha256 = $digest
-  } | ConvertTo-Json -Compress
-} catch {
-  try {
-    $web = Invoke-WebRequest -Uri 'https://github.com/frambudi75/ClearGuard/releases/latest' -UseBasicParsing -TimeoutSec 15
-    $finalUri = $web.BaseResponse.ResponseUri.AbsoluteUri
-    $tagMatch = [regex]::Match($finalUri, '/releases/tag/([^/?#]+)$')
-    if (-not $tagMatch.Success) { throw "Could not resolve latest release tag" }
-    $tag = $tagMatch.Groups[1].Value
-    $assetsResp = Invoke-WebRequest -Uri "https://github.com/frambudi75/ClearGuard/releases/expanded_assets/$tag" -UseBasicParsing -TimeoutSec 15
-    $assetMatch = [regex]::Match($assetsResp.Content, '(/frambudi75/ClearGuard/releases/download/[^"''\s]+-setup\.exe)[\s\S]{0,1500}?sha256:([a-fA-F0-9]{64})')
-    $dlUrl = if ($assetMatch.Success) { "https://github.com" + $assetMatch.Groups[1].Value } else { $null }
-    $sha = if ($assetMatch.Success) { $assetMatch.Groups[2].Value.ToLowerInvariant() } else { $null }
-    [PSCustomObject]@{
-      ok = $true
-      tag = $tag
-      body = "Release $tag on GitHub."
-      url = $dlUrl
-      sha256 = $sha
-    } | ConvertTo-Json -Compress
-  } catch {
-    [PSCustomObject]@{
-      ok = $false
-      err = $_.Exception.Message
-    } | ConvertTo-Json -Compress
-  }
-}
-"#;
-        let out = silent_cmd("powershell")
-            .args(["-NoProfile", "-Command", script])
-            .output()?;
-        let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+        let LatestReleaseInfo {
+            tag,
+            body: release_notes,
+            download_url,
+            expected_sha256,
+        } = match fetch_latest_release_info(&current_clone) {
+                Ok(v) => v,
+                Err(detail) => {
+                    return Ok(UpdateCheckResult {
+                        current_version: current_clone,
+                        latest_version: None,
+                        update_available: false,
+                        release_notes: None,
+                        download_url: None,
+                        expected_sha256: None,
+                        status_message: format!("Unable to check GitHub Releases ({}).", detail),
+                    });
+                }
+            };
 
-        if !v["ok"].as_bool().unwrap_or(false) {
-            let detail = v["err"].as_str().unwrap_or("Unknown network error");
-            return Ok(UpdateCheckResult {
-                current_version: current_clone,
-                latest_version: None,
-                update_available: false,
-                release_notes: None,
-                download_url: None,
-                expected_sha256: None,
-                status_message: format!("Unable to check GitHub Releases ({}).", detail),
-            });
-        }
-
-        let tag = v["tag"].as_str().unwrap_or("").to_string();
         let update_available = parse_semver(&tag) > parse_semver(&current_clone);
         let status_message = if update_available {
             format!("New version {} is available.", tag)
@@ -936,9 +1017,9 @@ try {
             current_version: current_clone,
             latest_version: Some(tag),
             update_available,
-            release_notes: v["body"].as_str().map(String::from),
-            download_url: v["url"].as_str().map(String::from),
-            expected_sha256: v["sha256"].as_str().map(String::from),
+            release_notes,
+            download_url,
+            expected_sha256,
             status_message,
         })
     })
@@ -973,18 +1054,21 @@ pub async fn download_and_install_update(
         let temp_dir = std::env::temp_dir();
         let target = temp_dir.join("ClearGuard_Update_Setup.exe");
         let target_str = target.to_string_lossy().to_string();
-        let url_esc = download_url.replace('\'', "''");
-        let target_esc = target_str.replace('\'', "''");
 
-        let dl = silent_cmd("powershell")
-            .args([
-                "-NoProfile",
-                "-Command",
-                &format!("Invoke-WebRequest -Uri '{url_esc}' -OutFile '{target_esc}' -UseBasicParsing -TimeoutSec 120"),
-            ])
-            .output()?;
+        let agent = ureq::AgentBuilder::new()
+            .timeout(std::time::Duration::from_secs(120))
+            .build();
+        let resp = agent
+            .get(&download_url)
+            .set("User-Agent", "ClearGuard-Updater")
+            .call()
+            .map_err(|e| AppError::Operation(format!("Failed to download update installer: {}", e)))?;
 
-        if !dl.status.success() || !target.exists() {
+        let mut out_file = fs::File::create(&target)?;
+        std::io::copy(&mut resp.into_reader(), &mut out_file)?;
+        out_file.sync_all()?;
+
+        if !target.exists() {
             return Err(AppError::Operation("Failed to download update installer".into()));
         }
 

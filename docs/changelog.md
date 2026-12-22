@@ -4,6 +4,14 @@ Seluruh perubahan penting pada proyek **ClearGuard** akan dicatat di dokumen ini
 
 ---
 
+## [0.6.5] — 2026-12-22 (Native Rust HTTP, ETag Sync & UI Last Sync)
+### Improved
+* **Native Rust HTTP Client (`scanner/mod.rs`, `shield/mod.rs`, `Cargo.toml`):** Mengganti pemanggilan `powershell.exe` untuk sinkronisasi signature dan cek/unduh rilis GitHub dengan `ureq` + `rustls` langsung agar lebih cepat dan meminimalkan *false positive* heuristik Defender.
+* **ETag Caching (`scanner/mod.rs`):** Menyimpan `signature_feed_etag` dan mengirim header `If-None-Match` sehingga respons `304 Not Modified` tidak mengunduh atau menulis ulang 5.000 baris signature.
+* **Scanner UI (`ScannerView.svelte`):** Menambahkan listener `scanner:signatures_updated` dan menampilkan timestamp `Last sync` secara langsung di samping tombol **Update Signatures**.
+
+---
+
 ## [0.6.4] — 2026-12-09 (Hotfix `app_settings.updated_at`)
 ### Fixed
 * **Signature Sync DB Constraint (`scanner/mod.rs`):** Menyertakan kolom `updated_at` saat menyimpan `last_signature_sync_at` ke `app_settings` sehingga tombol **Update Signatures** maupun background auto-updater tidak gagal dengan error `NOT NULL constraint failed: app_settings.updated_at`.

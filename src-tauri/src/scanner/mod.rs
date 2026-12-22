@@ -1,5 +1,5 @@
 use crate::db::{get_setting_bool, insert_incident, DbState};
-use crate::error::{silent_cmd, AppError, AppResult};
+use crate::error::{AppError, AppResult};
 use crate::quarantine::compute_sha256;
 use chrono::{DateTime, Utc};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -8,6 +8,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -545,10 +546,18 @@ pub fn get_signature_stats(db: State<'_, DbState>) -> AppResult<SignatureStats> 
     let total_signatures: i64 = conn
         .query_row("SELECT COUNT(*) FROM malware_signatures", [], |r| r.get(0))
         .unwrap_or(0);
-    let last_updated: Option<String> = conn
-        .query_row("SELECT MAX(added_at) FROM malware_signatures", [], |r| r.get(0))
-        .ok()
-        .flatten();
+    let last_sync: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = 'last_signature_sync_at'",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    let last_updated: Option<String> = last_sync.or_else(|| {
+        conn.query_row("SELECT MAX(added_at) FROM malware_signatures", [], |r| r.get(0))
+            .ok()
+            .flatten()
+    });
     Ok(SignatureStats {
         total_signatures,
         last_updated,
@@ -558,38 +567,81 @@ pub fn get_signature_stats(db: State<'_, DbState>) -> AppResult<SignatureStats> 
 const SIGNATURE_FEED_URL: &str =
     "https://raw.githubusercontent.com/romainmarcoux/malicious-hash/main/full-hash-sha256-aa.txt";
 
-fn fetch_threat_signatures_blocking() -> AppResult<Vec<String>> {
-    let ps_cmd = format!(
-        "(Invoke-WebRequest -Uri '{}' -UseBasicParsing -TimeoutSec 25).Content",
-        SIGNATURE_FEED_URL
-    );
-    let output = silent_cmd("powershell")
-        .args(["-NoProfile", "-Command", &ps_cmd])
-        .output()?;
-
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        return Err(AppError::Operation(format!(
-            "Failed to fetch threat signature feed: {}",
-            err.trim()
-        )));
+fn fetch_threat_signatures_blocking(
+    cached_etag: Option<&str>,
+) -> AppResult<Option<(Vec<String>, Option<String>)>> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(25))
+        .build();
+    let mut req = agent
+        .get(SIGNATURE_FEED_URL)
+        .set("User-Agent", "ClearGuard-Scanner/0.6");
+    if let Some(etag) = cached_etag.filter(|e| !e.trim().is_empty()) {
+        req = req.set("If-None-Match", etag);
     }
 
-    let body = String::from_utf8_lossy(&output.stdout);
-    let parsed: Vec<String> = body
-        .lines()
-        .map(str::trim)
-        .filter(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit()))
-        .take(5000)
-        .map(|l| l.to_ascii_lowercase())
-        .collect();
+    let resp = match req.call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(304, _)) => return Ok(None),
+        Err(e) => {
+            return Err(AppError::Operation(format!(
+                "Failed to fetch threat signature feed: {}",
+                e
+            )));
+        }
+    };
 
-    Ok(parsed)
+    if resp.status() == 304 {
+        return Ok(None);
+    }
+
+    let new_etag = resp.header("ETag").map(|s| s.trim().to_string());
+    let reader = BufReader::new(resp.into_reader());
+    let mut parsed = Vec::new();
+    for line in reader.lines() {
+        let Ok(l) = line else { break };
+        let trimmed = l.trim();
+        if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+            parsed.push(trimmed.to_ascii_lowercase());
+            if parsed.len() >= 5000 {
+                break;
+            }
+        }
+    }
+
+    Ok(Some((parsed, new_etag)))
+}
+
+fn read_cached_signature_etag(conn: &rusqlite::Connection) -> Option<String> {
+    conn.query_row(
+        "SELECT value FROM app_settings WHERE key = 'signature_feed_etag'",
+        [],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty())
+}
+
+fn touch_signature_sync_timestamp(conn: &rusqlite::Connection) -> AppResult<SignatureSyncResult> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO app_settings (key, value, updated_at) VALUES ('last_signature_sync_at', ?1, ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        params![now],
+    )?;
+    let total_signatures: i64 = conn
+        .query_row("SELECT COUNT(*) FROM malware_signatures", [], |r| r.get(0))
+        .unwrap_or(0);
+    Ok(SignatureSyncResult {
+        total_signatures,
+        newly_added: 0,
+    })
 }
 
 fn store_threat_signatures(
     conn: &rusqlite::Connection,
     hashes: &[String],
+    etag: Option<&str>,
 ) -> AppResult<SignatureSyncResult> {
     let now = Utc::now().to_rfc3339();
     let mut newly_added = 0usize;
@@ -608,6 +660,12 @@ fn store_threat_signatures(
             "INSERT INTO app_settings (key, value, updated_at) VALUES ('last_signature_sync_at', ?1, ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
             params![now],
         )?;
+        if let Some(tag) = etag.filter(|e| !e.trim().is_empty()) {
+            tx.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES ('signature_feed_etag', ?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![tag, now],
+            )?;
+        }
     }
     tx.commit()?;
 
@@ -648,15 +706,29 @@ fn is_signature_sync_due(conn: &rusqlite::Connection) -> bool {
 
 #[tauri::command]
 pub async fn sync_threat_signatures(db: State<'_, DbState>) -> AppResult<SignatureSyncResult> {
-    let hashes = tauri::async_runtime::spawn_blocking(fetch_threat_signatures_blocking)
-        .await
-        .map_err(|e| AppError::Operation(format!("Signature sync task failed: {}", e)))??;
+    let cached_etag = {
+        let conn = db
+            .conn
+            .lock()
+            .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
+        read_cached_signature_etag(&conn)
+    };
+
+    let fetched = tauri::async_runtime::spawn_blocking(move || {
+        fetch_threat_signatures_blocking(cached_etag.as_deref())
+    })
+    .await
+    .map_err(|e| AppError::Operation(format!("Signature sync task failed: {}", e)))??;
 
     let conn = db
         .conn
         .lock()
         .map_err(|_| AppError::Operation("Database lock poisoned".into()))?;
-    store_threat_signatures(&conn, &hashes)
+
+    match fetched {
+        Some((hashes, new_etag)) => store_threat_signatures(&conn, &hashes, new_etag.as_deref()),
+        None => touch_signature_sync_timestamp(&conn),
+    }
 }
 
 /// Automatically refreshes SHA-256 threat signatures every 24 hours in the background.
@@ -666,17 +738,27 @@ pub fn spawn_signature_auto_updater(app: AppHandle) {
         std::thread::sleep(std::time::Duration::from_secs(30));
 
         loop {
-            let should_sync = app
-                .try_state::<DbState>()
-                .and_then(|db| db.conn.lock().ok().map(|c| is_signature_sync_due(&c)))
-                .unwrap_or(false);
+            let sync_ctx = app.try_state::<DbState>().and_then(|db| {
+                let conn = db.conn.lock().ok()?;
+                if is_signature_sync_due(&conn) {
+                    Some(read_cached_signature_etag(&conn))
+                } else {
+                    None
+                }
+            });
 
-            if should_sync {
-                if let Ok(hashes) = fetch_threat_signatures_blocking() {
+            if let Some(cached_etag) = sync_ctx {
+                if let Ok(fetched) = fetch_threat_signatures_blocking(cached_etag.as_deref()) {
                     if let Some(db) = app.try_state::<DbState>() {
                         if let Ok(conn) = db.conn.lock() {
-                            if let Ok(res) = store_threat_signatures(&conn, &hashes) {
-                                let _ = app.emit("scanner:signatures_updated", res);
+                            let res = match fetched {
+                                Some((hashes, new_etag)) => {
+                                    store_threat_signatures(&conn, &hashes, new_etag.as_deref())
+                                }
+                                None => touch_signature_sync_timestamp(&conn),
+                            };
+                            if let Ok(payload) = res {
+                                let _ = app.emit("scanner:signatures_updated", payload);
                             }
                         }
                     }
@@ -868,18 +950,23 @@ mod tests {
         .unwrap();
 
         assert!(is_signature_sync_due(&conn));
+        assert!(read_cached_signature_etag(&conn).is_none());
 
         let hashes = vec!["a".repeat(64), "b".repeat(64)];
-        let res1 = store_threat_signatures(&conn, &hashes).unwrap();
+        let res1 = store_threat_signatures(&conn, &hashes, Some("\"etag-v1\"")).unwrap();
         assert_eq!(res1.newly_added, 2);
         assert_eq!(res1.total_signatures, 2);
+        assert_eq!(read_cached_signature_etag(&conn).as_deref(), Some("\"etag-v1\""));
 
         // Immediately after syncing, another auto-sync should not be due for 24h
         assert!(!is_signature_sync_due(&conn));
 
-        // Deduplication on repeated hash insert
-        let res2 = store_threat_signatures(&conn, &hashes).unwrap();
+        // Deduplication on repeated hash insert + 304 Not Modified timestamp touch
+        let res2 = store_threat_signatures(&conn, &hashes, None).unwrap();
         assert_eq!(res2.newly_added, 0);
         assert_eq!(res2.total_signatures, 2);
+        let res3 = touch_signature_sync_timestamp(&conn).unwrap();
+        assert_eq!(res3.newly_added, 0);
+        assert_eq!(res3.total_signatures, 2);
     }
 }

@@ -7,6 +7,7 @@
     ScanCompletedPayload,
     ScanProgressPayload,
     SignatureStats,
+    SignatureSyncResult,
     ThreatFoundPayload,
   } from '../lib/types';
 
@@ -21,6 +22,13 @@
   let sigStats = $state<SignatureStats | null>(null);
   let syncingSigs = $state(false);
   let error = $state<string | null>(null);
+
+  function formatLastSync(iso: string | null | undefined): string {
+    if (!iso) return 'Not synced yet';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleString();
+  }
 
   async function loadSignatureStats() {
     if (!isTauriRuntime()) return;
@@ -139,6 +147,13 @@
       lastSummary = `Completed: ${c.files_scanned} files scanned, ${c.threats_found} threat(s) found in ${(c.duration_ms / 1000).toFixed(2)}s.`;
     }).then((u) => unlisteners.push(u));
 
+    ipc.listen<SignatureSyncResult>('scanner:signatures_updated', (res) => {
+      sigStats = {
+        total_signatures: res.total_signatures,
+        last_updated: new Date().toISOString(),
+      };
+    }).then((u) => unlisteners.push(u));
+
     return () => {
       unlisteners.forEach((u) => u());
     };
@@ -202,6 +217,12 @@
           <RefreshCw class="h-3.5 w-3.5 {syncingSigs ? 'animate-spin' : ''}" />
           {syncingSigs ? 'Syncing...' : `Update Signatures (${sigStats?.total_signatures ?? 1})`}
         </button>
+
+        {#if sigStats?.last_updated}
+          <span class="text-xs text-[#64748B]">
+            Last sync: {formatLastSync(sigStats.last_updated)}
+          </span>
+        {/if}
 
         {#if scanning}
           <button
